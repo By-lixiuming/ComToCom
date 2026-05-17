@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comtocom"
+version = "0.1.0"
+description = "LAN serial bridge with virtual serial ports"
+requires-python = ">=3.12"
+dependencies = [
+  "PyQt6>=6.7",
+  "pyserial>=3.5",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.2",
+  "pytest-qt>=4.4",
+]
+
+[project.scripts]
+comtocom = "comtocom.app:main"
+
