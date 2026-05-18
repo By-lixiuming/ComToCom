@@ -52,3 +52,17 @@ class ClientRuntime:
     def connect_and_handshake(self, sock) -> bool:
         self.send_handshake(sock)
         return self.receive_handshake_result(sock)
+
+    def tcp_connect_and_handshake(self) -> bool:
+        import socket
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(5)
+            sock.connect((self.config.host, self.config.port))
+            return self.connect_and_handshake(sock)
+        except (OSError, ConnectionError) as exc:
+            self.mark_failed(str(exc))
+            return False
+        finally:
+            sock.close()

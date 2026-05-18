@@ -1,4 +1,5 @@
 import socket
+import time
 
 from comtocom.domain.models import HostServiceConfig, SerialSettings
 from comtocom.network.socket_frames import recv_frame, send_frame
@@ -137,3 +138,36 @@ def test_real_serial_port_has_factory_classmethod():
     factory = RealSerialPort.from_host_config
 
     assert callable(factory)
+
+
+def test_host_runtime_tcp_listen_and_handshake():
+    runtime = HostRuntime(
+        HostServiceConfig(
+            name="host",
+            serial_port="COM3",
+            listen_port=0,
+            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        ),
+        serial_factory=lambda config: FakeSerial(),
+    )
+
+    runtime.start_listening()
+    try:
+        actual_port = runtime.listening_port
+        assert actual_port > 0
+
+        client = socket.create_connection(("127.0.0.1", actual_port), timeout=2)
+        send_frame(
+            client,
+            ControlFrame(
+                command="handshake",
+                payload={"baudrate": 115200, "data_bits": 8, "parity": "N", "stop_bits": 1},
+            ),
+        )
+        response = recv_frame(client)
+
+        assert response.command == "handshake_result"
+        assert response.payload["accepted"] is True
+        client.close()
+    finally:
+        runtime.stop()

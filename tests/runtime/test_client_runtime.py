@@ -152,3 +152,42 @@ def test_client_runtime_handshake_over_socket():
 
     left.close()
     right.close()
+
+
+def test_client_runtime_tcp_connect_and_handshake():
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    server.listen(1)
+
+    def host_side():
+        conn, _addr = server.accept()
+        with conn:
+            request = recv_frame(conn)
+            send_frame(
+                conn,
+                ControlFrame(command="handshake_result", payload={"accepted": True, "reason": ""}),
+            )
+
+    server_thread = threading.Thread(target=host_side)
+    server_thread.start()
+
+    config = ClientConnectionConfig(
+        name="A",
+        host="127.0.0.1",
+        port=port,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyC2C0",
+        auto_assign_virtual_port=False,
+        log_data=False,
+        data_log_dir="",
+    )
+    runtime = ClientRuntime(config)
+
+    success = runtime.tcp_connect_and_handshake()
+    server_thread.join()
+    server.close()
+
+    assert success is True
+    assert runtime.state.status == "connected"
