@@ -20,3 +20,21 @@ def test_host_widget_contains_serial_and_port_fields(qtbot):
 
     host_widget = window.stack.widget(0)
     assert host_widget.findChild(QLineEdit, "serial_port_input") is not None
+
+
+def test_client_widget_exposes_status_label(qtbot):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    client_widget = window.stack.widget(1)
+
+    assert client_widget.status_label.text() == "未连接"
+
+
+def test_host_widget_exposes_status_label(qtbot):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    host_widget = window.stack.widget(0)
+
+    assert host_widget.status_label.text() == "未启动"

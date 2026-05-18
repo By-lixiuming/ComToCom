@@ -29,3 +29,7 @@ def main() -> int:
     window = build_main_window()
     window.show()
     return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
