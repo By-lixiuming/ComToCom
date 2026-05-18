@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import serial
 
-from comtocom.domain.models import SerialSettings
+from comtocom.domain.models import HostServiceConfig, SerialSettings
 
 
 class RealSerialPort:
@@ -15,6 +15,10 @@ class RealSerialPort:
             stopbits=settings.stop_bits,
             timeout=0,
         )
+
+    @classmethod
+    def from_host_config(cls, config: HostServiceConfig) -> "RealSerialPort":
+        return cls(port=config.serial_port, settings=config.serial)
 
     def read(self, size: int = 4096) -> bytes:
         return self._serial.read(size)

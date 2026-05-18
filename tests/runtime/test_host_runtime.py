@@ -4,6 +4,7 @@ from comtocom.domain.models import HostServiceConfig, SerialSettings
 from comtocom.network.socket_frames import recv_frame, send_frame
 from comtocom.protocol.frames import ControlFrame
 from comtocom.runtime.host_runtime import HostRuntime
+from comtocom.serial.real_serial import RealSerialPort
 
 
 class FakeSerial:
@@ -99,3 +100,40 @@ def test_host_runtime_handles_socket_handshake_roundtrip():
     finally:
         left.close()
         right.close()
+
+
+def test_host_runtime_handshake_rejects_malformed_payload():
+    runtime = HostRuntime(
+        HostServiceConfig(
+            name="host",
+            serial_port="COM3",
+            listen_port=9000,
+            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        ),
+        serial_factory=lambda config: FakeSerial(),
+    )
+    left, right = socket.socketpair()
+    try:
+        send_frame(
+            left,
+            ControlFrame(
+                command="handshake",
+                payload={"garbage": True},
+            ),
+        )
+
+        runtime.handle_handshake_socket(right)
+        response = recv_frame(left)
+
+        assert response.command == "handshake_result"
+        assert response.payload["accepted"] is False
+        assert "无效" in response.payload["reason"]
+    finally:
+        left.close()
+        right.close()
+
+
+def test_real_serial_port_has_factory_classmethod():
+    factory = RealSerialPort.from_host_config
+
+    assert callable(factory)

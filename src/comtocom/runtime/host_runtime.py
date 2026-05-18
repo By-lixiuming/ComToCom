@@ -40,11 +40,14 @@ class HostRuntime:
 
         request_frame = recv_frame(sock)
         payload = request_frame.payload
-        accepted, reason = self.validate_handshake(
-            baudrate=payload["baudrate"],
-            data_bits=payload["data_bits"],
-            parity=payload["parity"],
-            stop_bits=payload["stop_bits"],
-        )
+        try:
+            accepted, reason = self.validate_handshake(
+                baudrate=payload["baudrate"],
+                data_bits=payload["data_bits"],
+                parity=payload["parity"],
+                stop_bits=payload["stop_bits"],
+            )
+        except (KeyError, TypeError):
+            accepted, reason = False, "无效的握手请求"
         response = ControlFrame(command="handshake_result", payload={"accepted": accepted, "reason": reason})
         send_frame(sock, response)
