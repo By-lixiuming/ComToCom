@@ -5,6 +5,7 @@ from dataclasses import field, dataclass
 
 @dataclass(slots=True)
 class SerialSettings:
+    """串口参数设置：波特率、数据位、校验位、停止位。"""
     baudrate: int
     data_bits: int
     parity: str
@@ -13,6 +14,7 @@ class SerialSettings:
 
 @dataclass(slots=True)
 class ClientConnectionConfig:
+    """客户端连接配置：目标主机、端口、串口参数及虚拟串口选项。"""
     name: str
     host: str
     port: int
@@ -25,6 +27,7 @@ class ClientConnectionConfig:
 
 @dataclass(slots=True)
 class HostServiceConfig:
+    """服务端监听配置：本地串口、监听端口及串口参数。"""
     name: str
     serial_port: str
     listen_port: int
@@ -35,5 +38,6 @@ class HostServiceConfig:
 
 @dataclass(slots=True)
 class AppConfig:
+    """应用完整配置：包含服务端与客户端的所有配置项。"""
     host_configs: list[HostServiceConfig] = field(default_factory=list)
     client_configs: list[ClientConnectionConfig] = field(default_factory=list)
