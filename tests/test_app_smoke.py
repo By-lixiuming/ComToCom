@@ -2,6 +2,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from PyQt6.QtCore import QPoint, QRect
+
+import comtocom.app as app_module
 from comtocom.app import build_main_window, create_application, main
 
 
@@ -15,6 +18,44 @@ def test_build_main_window_returns_initialized_window(tmp_path, monkeypatch, qtb
     window = build_main_window()
     qtbot.addWidget(window)
     assert window.windowTitle() == "ComToCom"
+
+
+class FakeWindow:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def show(self) -> None:
+        self.calls.append("show")
+
+    def raise_(self) -> None:
+        self.calls.append("raise")
+
+    def activateWindow(self) -> None:
+        self.calls.append("activate")
+
+
+def test_centered_top_left_returns_screen_center_point():
+    available = QRect(1920, 0, 1920, 1080)
+    frame = QRect(0, 0, 640, 420)
+
+    point = app_module.centered_top_left(available, frame)
+
+    assert point == QPoint(2560, 330)
+
+
+def test_present_main_window_shows_centers_and_activates(monkeypatch):
+    window = FakeWindow()
+
+    def fake_center(target):
+        assert target is window
+        window.calls.append("center")
+
+    monkeypatch.setattr(app_module, "center_window_on_screen", fake_center)
+
+    result = app_module.present_main_window(window)
+
+    assert result is window
+    assert window.calls == ["show", "center", "raise", "activate"]
 
 
 def test_build_scripts_exist():
