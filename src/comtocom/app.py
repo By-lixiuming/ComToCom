@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from PyQt6.QtCore import QPoint, QRect
 from PyQt6.QtWidgets import QApplication
 
 from comtocom.ui.main_window import MainWindow
@@ -24,10 +25,34 @@ def build_main_window() -> MainWindow:
     return MainWindow(context=context)
 
 
+def centered_top_left(available: QRect, frame: QRect) -> QPoint:
+    x = available.x() + (available.width() - frame.width()) // 2
+    y = available.y() + (available.height() - frame.height()) // 2
+    return QPoint(x, y)
+
+
+def center_window_on_screen(window: MainWindow) -> None:
+    frame = window.frameGeometry()
+    screen = window.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    available = screen.availableGeometry()
+    frame.moveTopLeft(centered_top_left(available, frame))
+    window.move(frame.topLeft())
+
+
+def present_main_window(window: MainWindow) -> MainWindow:
+    window.show()
+    center_window_on_screen(window)
+    window.raise_()
+    window.activateWindow()
+    return window
+
+
 def main() -> int:
     app = create_application([])
     window = build_main_window()
-    window.show()
+    present_main_window(window)
     return app.exec()
 
 
