@@ -8,12 +8,13 @@ from comtocom.network.client_session import ClientSessionState, build_handshake_
 class ClientRuntime:
     """Client 端运行时，负责 TCP 连接管理与握手流程。"""
 
-    def __init__(self, config: ClientConnectionConfig) -> None:
+    def __init__(self, config: ClientConnectionConfig, virtual_adapter=None) -> None:
         """初始化 Client 运行时，保存连接配置并设置初始状态为 idle。"""
         self.config = config
         self.state = ClientSessionState(status="idle", virtual_port_name="")
         self.sock = None
         self.virtual_serial_port = None
+        self._virtual_adapter = virtual_adapter
         # 根据配置决定是否启用数据日志
         self.log_service = self._create_log_service()
 
@@ -94,8 +95,20 @@ class ClientRuntime:
         return self.receive_handshake_result(sock)
 
     def tcp_connect_and_handshake(self) -> bool:
-        """创建 TCP 连接并执行握手，成功后保持 socket 打开以供后续桥接使用。"""
+        """创建虚拟串口、TCP 连接并执行握手。"""
         import socket
+        from comtocom.virtual_serial.factory import create_virtual_serial
+        from pathlib import Path
+
+        # 创建虚拟串口适配器（如果未注入则使用平台工厂）
+        if self._virtual_adapter is None:
+            runtime_dir = Path.home() / ".comtocom" / "ports"
+            self._virtual_adapter = create_virtual_serial(runtime_dir)
+
+        # 创建虚拟串口
+        preferred_name = self.config.virtual_port_name or "auto"
+        handle = self._virtual_adapter.create_port(preferred_name)
+        self.virtual_serial_port = handle
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
@@ -103,21 +116,25 @@ class ClientRuntime:
             sock.connect((self.config.host, self.config.port))
             success = self.connect_and_handshake(sock)
             if success:
-                # 握手成功，保留 socket 供会话使用
                 self.sock = sock
+                # 用实际端口名更新状态
+                self.state = self.state.connected(handle.display_name)
                 return True
-            # 握手失败，关闭连接
             sock.close()
+            # 握手失败，清理虚拟串口
+            self._virtual_adapter.close_port(handle)
+            self.virtual_serial_port = None
             return False
         except (OSError, ConnectionError) as exc:
-            # 网络连接失败或握手异常时标记失败
             self.mark_failed(str(exc))
             sock.close()
+            # 连接失败，清理虚拟串口
+            self._virtual_adapter.close_port(handle)
+            self.virtual_serial_port = None
             return False
 
     def close_session(self) -> None:
         """关闭会话 socket 和虚拟串口，清理运行时状态。"""
-        # 记录会话结束
         if self.log_service is not None:
             self.log_service.write_runtime("会话结束")
         if self.sock is not None:
@@ -126,12 +143,13 @@ class ClientRuntime:
             except OSError:
                 pass
             self.sock = None
-        if self.virtual_serial_port is not None:
+        if self.virtual_serial_port is not None and self._virtual_adapter is not None:
             try:
-                self.virtual_serial_port.close()
+                self._virtual_adapter.close_port(self.virtual_serial_port)
             except (OSError, AttributeError):
                 pass
             self.virtual_serial_port = None
+            self._virtual_adapter = None
 
     def run_network_to_virtual_serial(self, sock) -> None:
         """持续从 socket 接收数据帧并写入虚拟串口，直到连接断开。"""

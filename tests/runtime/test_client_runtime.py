@@ -319,3 +319,110 @@ def test_client_runtime_reads_virtual_serial_and_sends_to_network():
     finally:
         left.close()
         right.close()
+
+
+class FakeVirtualSerialAdapter:
+    """伪虚拟串口适配器，用于测试 ClientRuntime 集成。"""
+
+    def __init__(self):
+        self.created_ports = []
+        self.closed_ports = []
+
+    def create_port(self, preferred_name: str):
+        from comtocom.virtual_serial.base import VirtualPortHandle
+        handle = VirtualPortHandle(
+            display_name=f"/tmp/fake_{preferred_name}",
+            system_name=f"/dev/fake_{preferred_name}",
+            reader=None,
+            writer=None,
+        )
+        self.created_ports.append(handle)
+        return handle
+
+    def close_port(self, handle) -> None:
+        self.closed_ports.append(handle)
+
+
+def test_client_runtime_creates_virtual_serial_on_connect():
+    """tcp_connect_and_handshake 应调用平台工厂创建虚拟串口。"""
+    import socket
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    server.listen(1)
+
+    def host_side():
+        conn, _ = server.accept()
+        with conn:
+            recv_frame(conn)
+            send_frame(conn, ControlFrame(command="handshake_result", payload={"accepted": True, "reason": ""}))
+
+    import threading
+    server_thread = threading.Thread(target=host_side)
+    server_thread.start()
+
+    adapter = FakeVirtualSerialAdapter()
+    config = ClientConnectionConfig(
+        name="A", host="127.0.0.1", port=port,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyTest", auto_assign_virtual_port=False,
+        log_data=False, data_log_dir="",
+    )
+    runtime = ClientRuntime(config, virtual_adapter=adapter)
+
+    try:
+        success = runtime.tcp_connect_and_handshake()
+        server_thread.join()
+
+        assert success is True
+        assert len(adapter.created_ports) == 1
+        assert runtime.virtual_serial_port is not None
+        assert runtime.virtual_serial_port.display_name == "/tmp/fake_ttyTest"
+    finally:
+        runtime.close_session()
+        server.close()
+
+
+def test_client_runtime_close_session_cleans_adapter():
+    """close_session 应调用 adapter.close_port 清理虚拟串口。"""
+    import socket
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    server.listen(1)
+
+    def host_side():
+        conn, _ = server.accept()
+        with conn:
+            recv_frame(conn)
+            send_frame(conn, ControlFrame(command="handshake_result", payload={"accepted": True, "reason": ""}))
+
+    import threading
+    server_thread = threading.Thread(target=host_side)
+    server_thread.start()
+
+    adapter = FakeVirtualSerialAdapter()
+    config = ClientConnectionConfig(
+        name="A", host="127.0.0.1", port=port,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyTest", auto_assign_virtual_port=False,
+        log_data=False, data_log_dir="",
+    )
+    runtime = ClientRuntime(config, virtual_adapter=adapter)
+
+    success = runtime.tcp_connect_and_handshake()
+    server_thread.join()
+    server.close()
+
+    assert success is True
+    handle = runtime.virtual_serial_port
+
+    runtime.close_session()
+
+    assert handle in adapter.closed_ports
+    assert runtime.virtual_serial_port is None
+    assert runtime._virtual_adapter is None
