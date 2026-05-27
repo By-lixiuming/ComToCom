@@ -39,33 +39,57 @@ class HostController(QObject):
     """物理机端控制器，管理监听服务的启动和停止。"""
     status_changed = pyqtSignal(str)
 
-    def __init__(self) -> None:
+    def __init__(self, context: AppContext | None = None) -> None:
         """初始化物理机端控制器，设置运行时和运行状态。"""
         super().__init__()
+        self._context = context
         self.runtime: HostRuntime | None = None
         self._running = False
 
-    def start(self, serial_port: str, listen_port: int) -> None:
+    def load_last_config(self) -> dict | None:
+        """从配置存储加载最后一次使用的主机配置。"""
+        if self._context is None:
+            return None
+        config = self._context.store.load_last_host_config()
+        if config is None:
+            return None
+        return {
+            "serial_port": config.serial_port,
+            "listen_port": str(config.listen_port),
+            "baudrate": config.serial.baudrate,
+            "data_bits": config.serial.data_bits,
+            "parity": config.serial.parity,
+            "stop_bits": config.serial.stop_bits,
+        }
+
+    def start(
+        self,
+        serial_port: str,
+        listen_port: int,
+        *,
+        baudrate: int = 115200,
+        data_bits: int = 8,
+        parity: str = "N",
+        stop_bits: int = 1,
+    ) -> None:
         """启动物理机监听服务并建立 TCP 监听端口。"""
-        # 如果已在运行中则跳过重复启动
         if self._running:
             return
-        # 构造主机服务配置并创建运行时
         config = HostServiceConfig(
             name="物理机",
             serial_port=serial_port,
             listen_port=listen_port,
-            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+            serial=SerialSettings(baudrate=baudrate, data_bits=data_bits, parity=parity, stop_bits=stop_bits),
         )
+        if self._context is not None:
+            self._context.store.save_host_config(config)
         self.runtime = HostRuntime(config, serial_factory=RealSerialPort.from_host_config)
-        # 启动 TCP 监听
         self.runtime.start_listening()
         self._running = True
         self.status_changed.emit(f"监听中 端口 {self.runtime.listening_port}")
 
     def stop(self) -> None:
         """停止物理机监听服务并释放资源。"""
-        # 如果未在运行则无需操作
         if not self._running or self.runtime is None:
             return
         self.runtime.stop()
@@ -77,36 +101,71 @@ class ClientController(QObject):
     """服务机端控制器，管理与远程主机的 TCP 连接。"""
     status_changed = pyqtSignal(str)
 
-    def __init__(self) -> None:
+    def __init__(self, context: AppContext | None = None) -> None:
         """初始化服务机端控制器，设置运行时。"""
         super().__init__()
+        self._context = context
         self.runtime: ClientRuntime | None = None
 
+    def load_last_config(self) -> dict | None:
+        """从配置存储加载最后一次使用的客户端配置。"""
+        if self._context is None:
+            return None
+        config = self._context.store.load_last_client_config()
+        if config is None:
+            return None
+        return {
+            "host": config.host,
+            "port": str(config.port),
+            "virtual_port_name": config.virtual_port_name,
+            "baudrate": config.serial.baudrate,
+            "data_bits": config.serial.data_bits,
+            "parity": config.serial.parity,
+            "stop_bits": config.serial.stop_bits,
+            "enable_data_log": config.log_data,
+        }
+
     def connect_to_host(
-        self, host: str, port: int, virtual_port_name: str
+        self,
+        host: str,
+        port: int,
+        virtual_port_name: str,
+        *,
+        baudrate: int = 115200,
+        data_bits: int = 8,
+        parity: str = "N",
+        stop_bits: int = 1,
+        enable_data_log: bool = False,
     ) -> None:
         """发起与服务机的 TCP 连接握手，在后台线程中执行。"""
-        # 构造客户端连接配置
         config = ClientConnectionConfig(
             name="服务机",
             host=host,
             port=port,
-            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+            serial=SerialSettings(baudrate=baudrate, data_bits=data_bits, parity=parity, stop_bits=stop_bits),
             virtual_port_name=virtual_port_name or "auto",
             auto_assign_virtual_port=not bool(virtual_port_name),
-            log_data=False,
+            log_data=enable_data_log,
             data_log_dir="",
         )
+        if self._context is not None:
+            self._context.store.save_client_config(config)
         self.runtime = ClientRuntime(config)
         self.status_changed.emit("连接中...")
 
-        # 在后台线程中执行连接握手，避免阻塞 UI
         def _connect() -> None:
             success = self.runtime.tcp_connect_and_handshake()
-            # 根据连接结果更新状态显示
             if success:
-                self.status_changed.emit(f"已连接 {virtual_port_name or 'auto'}")
+                actual_port = self.runtime.state.virtual_port_name
+                self.status_changed.emit(f"已连接 {actual_port}")
             else:
                 self.status_changed.emit(f"连接失败 {self.runtime.state.last_error}")
 
         threading.Thread(target=_connect, daemon=True).start()
+
+    def disconnect(self) -> None:
+        """断开与远程主机的连接。"""
+        if self.runtime is not None:
+            self.runtime.close_session()
+            self.runtime = None
+            self.status_changed.emit("已断开")

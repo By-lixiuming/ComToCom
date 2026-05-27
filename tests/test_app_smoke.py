@@ -70,6 +70,16 @@ def test_readme_mentions_phase2_runtime_flow():
     assert "虚拟串口" in text
 
 
+def test_build_main_window_passes_context_to_controllers(tmp_path, monkeypatch, qtbot):
+    """MainWindow 应将 AppContext 传递给控制器。"""
+    monkeypatch.setenv("COMTOCOM_CONFIG_DIR", str(tmp_path))
+    window = build_main_window()
+    qtbot.addWidget(window)
+
+    assert window.host_controller._context is not None
+    assert window.client_controller._context is not None
+
+
 def test_module_entrypoint_invokes_main():
     source = Path("src/comtocom/app.py").read_text(encoding="utf-8")
 

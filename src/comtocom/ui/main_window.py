@@ -18,8 +18,8 @@ class MainWindow(QMainWindow):
         self.mode_selector.addItems(["物理机模式", "服务机模式"])
 
         # 创建物理机端和服务机端控制器
-        self.host_controller = HostController()
-        self.client_controller = ClientController()
+        self.host_controller = HostController(context=self.context)
+        self.client_controller = ClientController(context=self.context)
 
         # 创建堆叠窗口部件，分别承载物理机模式和服务机模式的面板
         self.stack = QStackedWidget()
@@ -34,3 +34,32 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(container)
         # 模式切换时自动切换对应的堆叠面板
         self.mode_selector.currentIndexChanged.connect(self.stack.setCurrentIndex)
+
+        # 回填最后一次使用的配置
+        self._populate_from_config()
+
+    def _populate_from_config(self) -> None:
+        """从配置存储回填表单字段。"""
+        host_config = self.host_controller.load_last_config()
+        if host_config:
+            host_widget = self.stack.widget(0)
+            host_widget.serial_port_input.setText(host_config["serial_port"])
+            host_widget.listen_port_input.setText(host_config["listen_port"])
+            host_widget.baudrate_combo.setCurrentText(str(host_config["baudrate"]))
+            host_widget.data_bits_combo.setCurrentText(str(host_config["data_bits"]))
+            parity_map = {"N": "None", "E": "Even", "O": "Odd"}
+            host_widget.parity_combo.setCurrentText(parity_map.get(host_config["parity"], "None"))
+            host_widget.stop_bits_combo.setCurrentText(str(host_config["stop_bits"]))
+
+        client_config = self.client_controller.load_last_config()
+        if client_config:
+            client_widget = self.stack.widget(1)
+            client_widget.host_input.setText(client_config["host"])
+            client_widget.port_input.setText(client_config["port"])
+            client_widget.virtual_port_input.setText(client_config["virtual_port_name"])
+            client_widget.baudrate_combo.setCurrentText(str(client_config["baudrate"]))
+            client_widget.data_bits_combo.setCurrentText(str(client_config["data_bits"]))
+            parity_map = {"N": "None", "E": "Even", "O": "Odd"}
+            client_widget.parity_combo.setCurrentText(parity_map.get(client_config["parity"], "None"))
+            client_widget.stop_bits_combo.setCurrentText(str(client_config["stop_bits"]))
+            client_widget.data_log_checkbox.setChecked(client_config["enable_data_log"])
