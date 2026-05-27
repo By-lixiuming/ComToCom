@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from comtocom.domain.models import ClientConnectionConfig
+from comtocom.logging.service import LogService
 from comtocom.network.client_session import ClientSessionState, build_handshake_payload
 
 
@@ -13,6 +14,26 @@ class ClientRuntime:
         self.state = ClientSessionState(status="idle", virtual_port_name="")
         self.sock = None
         self.virtual_serial_port = None
+        # 根据配置决定是否启用数据日志
+        self.log_service = self._create_log_service()
+
+    def _create_log_service(self) -> LogService | None:
+        """根据配置创建日志服务，未启用日志时返回 None。"""
+        # 未启用数据日志时直接返回
+        if not self.config.log_data:
+            return None
+        from pathlib import Path
+
+        # 确定日志目录
+        if self.config.data_log_dir:
+            log_dir = Path(self.config.data_log_dir)
+        else:
+            log_dir = Path.home() / ".comtocom" / "logs"
+        return LogService(
+            runtime_log_path=log_dir / "runtime.log",
+            data_log_dir=log_dir / "data",
+            enable_data_log=True,
+        )
 
     def build_handshake_payload(self):
         """根据配置构建握手请求载荷。"""
@@ -56,8 +77,15 @@ class ClientRuntime:
         # 如果握手被接受则标记已连接，否则标记失败
         if accepted:
             self.mark_connected(self.config.virtual_port_name)
+            # 记录握手成功
+            if self.log_service is not None:
+                self.log_service.write_runtime("握手成功，会话建立")
         else:
-            self.mark_failed(result.payload.get("reason", ""))
+            reason = result.payload.get("reason", "")
+            self.mark_failed(reason)
+            # 记录握手失败
+            if self.log_service is not None:
+                self.log_service.write_runtime(f"握手失败: {reason}")
         return accepted
 
     def connect_and_handshake(self, sock) -> bool:
@@ -89,6 +117,9 @@ class ClientRuntime:
 
     def close_session(self) -> None:
         """关闭会话 socket 和虚拟串口，清理运行时状态。"""
+        # 记录会话结束
+        if self.log_service is not None:
+            self.log_service.write_runtime("会话结束")
         if self.sock is not None:
             try:
                 self.sock.close()
@@ -106,14 +137,15 @@ class ClientRuntime:
         """持续从 socket 接收数据帧并写入虚拟串口，直到连接断开。"""
         from comtocom.network.socket_frames import recv_frame
         from comtocom.protocol.frames import DataFrame
+        from comtocom.runtime.bridge_worker import bridge_network_to_serial
 
         try:
             while True:
                 # 接收网络数据帧
                 frame = recv_frame(sock)
                 if isinstance(frame, DataFrame):
-                    # 将数据帧载荷写入虚拟串口
-                    self.virtual_serial_port.write(frame.payload)
+                    # 将数据帧载荷写入虚拟串口（含日志记录）
+                    bridge_network_to_serial(frame, self.virtual_serial_port, self.log_service)
         except (ConnectionError, OSError):
             # 连接断开时退出循环
             pass
@@ -123,8 +155,8 @@ class ClientRuntime:
         from comtocom.runtime.bridge_worker import bridge_serial_to_network
 
         while True:
-            # 从虚拟串口读取数据并发送到网络
-            written = bridge_serial_to_network(sock, self.virtual_serial_port, "client_to_device")
+            # 从虚拟串口读取数据并发送到网络（含日志记录）
+            written = bridge_serial_to_network(sock, self.virtual_serial_port, "client_to_device", self.log_service)
             if written == 0:
                 # 虚拟串口无数据，退出循环
                 break

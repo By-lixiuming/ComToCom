@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from comtocom.domain.models import HostServiceConfig
+from comtocom.logging.service import LogService
 from comtocom.network.host_server import HandshakeRequest, HostSessionPolicy
 
 
@@ -23,11 +24,31 @@ class HostRuntime:
         self._session_conn: socket.socket | None = None
         self._running = False
         self._listening_port: int = 0
+        # 根据配置决定是否启用数据日志
+        self.log_service = self._create_log_service()
 
     @property
     def listening_port(self) -> int:
         """返回实际绑定的监听端口号。"""
         return self._listening_port
+
+    def _create_log_service(self) -> LogService | None:
+        """根据配置创建日志服务，未启用日志时返回 None。"""
+        # 未启用数据日志时直接返回
+        if not self.config.log_data:
+            return None
+        from pathlib import Path
+
+        # 确定日志目录
+        if self.config.data_log_dir:
+            log_dir = Path(self.config.data_log_dir)
+        else:
+            log_dir = Path.home() / ".comtocom" / "logs"
+        return LogService(
+            runtime_log_path=log_dir / "runtime.log",
+            data_log_dir=log_dir / "data",
+            enable_data_log=True,
+        )
 
     def open_serial(self):
         """打开串口（若未打开则通过工厂创建），返回串口对象。"""
@@ -85,7 +106,7 @@ class HostRuntime:
             frame = recv_frame(sock)
             if isinstance(frame, DataFrame):
                 # 将数据帧载荷写入串口
-                bridge_network_to_serial(frame, self.serial_port)
+                bridge_network_to_serial(frame, self.serial_port, self.log_service)
 
     def run_serial_to_network(self, sock) -> None:
         """持续从串口读取数据并封装为数据帧发送到 socket，直到读取为空或异常。"""
@@ -93,7 +114,7 @@ class HostRuntime:
 
         while self._running:
             # 从串口读取数据并发送到网络
-            written = bridge_serial_to_network(sock, self.serial_port, "device_to_client")
+            written = bridge_serial_to_network(sock, self.serial_port, "device_to_client", self.log_service)
             if written == 0:
                 # 串口无数据，退出循环
                 break
@@ -120,12 +141,18 @@ class HostRuntime:
         # 发送握手结果
         send_frame(sock, ControlFrame(command="handshake_result", payload={"accepted": accepted, "reason": reason}))
         if not accepted:
+            # 记录握手失败
+            if self.log_service is not None:
+                self.log_service.write_runtime(f"握手被拒绝: {reason}")
             sock.close()
             return
 
         # 握手成功，打开串口并标记连接
         self.open_serial()
         self.mark_connected()
+        # 记录会话建立
+        if self.log_service is not None:
+            self.log_service.write_runtime("会话建立，开始双向桥接")
         self._session_conn = sock
         serial_thread = None
         try:
@@ -144,6 +171,9 @@ class HostRuntime:
             self.mark_disconnected()
             self._session_conn = None
             sock.close()
+            # 记录会话结束
+            if self.log_service is not None:
+                self.log_service.write_runtime("会话结束")
 
     def start_listening(self) -> None:
         """启动 TCP 监听服务，在后台线程中接受客户端连接。"""
