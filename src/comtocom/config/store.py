@@ -8,33 +8,42 @@ from comtocom.domain.models import AppConfig, ClientConnectionConfig, HostServic
 
 
 class JsonConfigStore:
-    """基于 JSON 文件的配置持久化存取类。"""
+    """基于 JSON 文件的配置持久化存取类，保存最后一次使用的配置。"""
 
     def __init__(self, path: Path) -> None:
         """初始化配置存储，指定配置文件路径。"""
         self.path = path
 
     def load_all(self) -> AppConfig:
-        """加载全部配置，若文件不存在则返回默认配置。"""
-        # 若配置文件不存在，直接返回空默认配置
+        """加载全部配置，若文件不存在或格式不兼容则返回默认配置。"""
         if not self.path.exists():
             return AppConfig()
         payload = json.loads(self.path.read_text(encoding="utf-8"))
+        last_host = payload.get("last_host_config")
+        last_client = payload.get("last_client_config")
         return AppConfig(
-            host_configs=[self._host_from_dict(item) for item in payload.get("host_configs", [])],
-            client_configs=[self._client_from_dict(item) for item in payload.get("client_configs", [])],
+            last_host_config=self._host_from_dict(last_host) if last_host else None,
+            last_client_config=self._client_from_dict(last_client) if last_client else None,
         )
 
+    def load_last_host_config(self) -> HostServiceConfig | None:
+        """加载最后一次使用的主机配置。"""
+        return self.load_all().last_host_config
+
+    def load_last_client_config(self) -> ClientConnectionConfig | None:
+        """加载最后一次使用的客户端配置。"""
+        return self.load_all().last_client_config
+
     def save_client_config(self, config: ClientConnectionConfig) -> None:
-        """保存客户端连接配置，追加到现有配置列表中。"""
+        """保存客户端连接配置，覆盖最后一次值。"""
         data = self.load_all()
-        data.client_configs.append(config)
+        data.last_client_config = config
         self._write(data)
 
     def save_host_config(self, config: HostServiceConfig) -> None:
-        """保存服务端监听配置，追加到现有配置列表中。"""
+        """保存服务端监听配置，覆盖最后一次值。"""
         data = self.load_all()
-        data.host_configs.append(config)
+        data.last_host_config = config
         self._write(data)
 
     def _write(self, data: AppConfig) -> None:
