@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+from comtocom.network.socket_frames import send_frame
 from comtocom.protocol.frames import DataFrame
 
 
 def bridge_network_to_serial(frame: DataFrame, serial_port) -> int:
     """将网络数据帧的载荷写入串口，返回写入的字节数。"""
     return serial_port.write(frame.payload)
+
+
+def bridge_serial_to_network(sock, serial_port, direction: str) -> int:
+    """从串口读取数据并封装为网络数据帧发送到 socket。"""
+    payload = serial_port.read(4096)
+    if not payload:
+        return 0
+    send_frame(sock, DataFrame(direction=direction, payload=payload))
+    return len(payload)
