@@ -20,13 +20,20 @@ class LinuxPtyVirtualSerial:
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
         master_fd, slave_fd = pty.openpty()
         self.master_fd = master_fd
+        # 将 master_fd 包装为 file-like 对象供桥接使用
+        master_io = os.fdopen(master_fd, "r+b", buffering=0, closefd=False)
         slave_name = os.ttyname(slave_fd)
         link_path = self.runtime_dir / preferred_name
         # 若符号链接已存在，先删除再重新创建
         if link_path.exists() or link_path.is_symlink():
             link_path.unlink()
         link_path.symlink_to(slave_name)
-        return VirtualPortHandle(display_name=str(link_path), system_name=slave_name)
+        return VirtualPortHandle(
+            display_name=str(link_path),
+            system_name=slave_name,
+            reader=master_io,
+            writer=master_io,
+        )
 
     def close_port(self, port: VirtualPortHandle) -> None:
         """关闭虚拟串口，释放 PTY 并清理符号链接。"""
