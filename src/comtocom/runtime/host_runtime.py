@@ -74,11 +74,34 @@ class HostRuntime:
         response = ControlFrame(command="handshake_result", payload={"accepted": accepted, "reason": reason})
         send_frame(sock, response)
 
-    def handle_session_socket(self, sock) -> None:
-        """处理单会话连接：握手成功后保持连接，持续接收网络数据帧写入串口。"""
-        from comtocom.network.socket_frames import recv_frame, send_frame
-        from comtocom.protocol.frames import ControlFrame, DataFrame
+    def run_network_to_serial(self, sock) -> None:
+        """持续从 socket 接收数据帧并写入串口，直到连接断开或服务停止。"""
+        from comtocom.network.socket_frames import recv_frame
+        from comtocom.protocol.frames import DataFrame
         from comtocom.runtime.bridge_worker import bridge_network_to_serial
+
+        while self._running:
+            # 接收网络数据帧
+            frame = recv_frame(sock)
+            if isinstance(frame, DataFrame):
+                # 将数据帧载荷写入串口
+                bridge_network_to_serial(frame, self.serial_port)
+
+    def run_serial_to_network(self, sock) -> None:
+        """持续从串口读取数据并封装为数据帧发送到 socket，直到读取为空或异常。"""
+        from comtocom.runtime.bridge_worker import bridge_serial_to_network
+
+        while self._running:
+            # 从串口读取数据并发送到网络
+            written = bridge_serial_to_network(sock, self.serial_port, "device_to_client")
+            if written == 0:
+                # 串口无数据，退出循环
+                break
+
+    def handle_session_socket(self, sock) -> None:
+        """处理单会话连接：握手成功后启动双向桥接线程。"""
+        from comtocom.network.socket_frames import recv_frame, send_frame
+        from comtocom.protocol.frames import ControlFrame
 
         # 接收客户端握手请求
         request_frame = recv_frame(sock)
@@ -101,18 +124,22 @@ class HostRuntime:
             return
 
         # 握手成功，打开串口并标记连接
-        serial_port = self.open_serial()
+        self.open_serial()
         self.mark_connected()
         self._session_conn = sock
+        serial_thread = None
         try:
-            # 持续接收网络数据并写入串口，直到连接断开或服务停止
-            while self._running:
-                frame = recv_frame(sock)
-                if isinstance(frame, DataFrame):
-                    bridge_network_to_serial(frame, serial_port)
+            # 启动串口→网络方向的后台线程
+            serial_thread = threading.Thread(target=self.run_serial_to_network, args=(sock,), daemon=True)
+            serial_thread.start()
+            # 当前线程处理网络→串口方向
+            self.run_network_to_serial(sock)
         except (ConnectionError, OSError):
             pass
         finally:
+            # 等待串口线程退出
+            if serial_thread is not None:
+                serial_thread.join(timeout=2)
             # 清理会话状态
             self.mark_disconnected()
             self._session_conn = None
