@@ -150,8 +150,50 @@ def test_client_runtime_handshake_over_socket():
     assert success is True
     assert runtime.state.status == "connected"
 
-    left.close()
-    right.close()
+
+def test_client_runtime_keeps_socket_open_after_successful_handshake():
+    """验证 tcp_connect_and_handshake 成功后 socket 保持打开，不立即关闭。"""
+    # 创建 TCP 服务端模拟 Host
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    server.listen(1)
+
+    def host_side():
+        """模拟 Host 端：接收握手请求并返回成功。"""
+        conn, _addr = server.accept()
+        recv_frame(conn)
+        send_frame(conn, ControlFrame(command="handshake_result", payload={"accepted": True, "reason": ""}))
+        # 不关闭连接，保持会话
+        return conn
+
+    server_thread = threading.Thread(target=host_side)
+    server_thread.start()
+
+    config = ClientConnectionConfig(
+        name="A",
+        host="127.0.0.1",
+        port=port,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyC2C0",
+        auto_assign_virtual_port=False,
+        log_data=False,
+        data_log_dir="",
+    )
+    runtime = ClientRuntime(config)
+
+    try:
+        success = runtime.tcp_connect_and_handshake()
+        server_thread.join()
+
+        assert success is True
+        assert runtime.state.status == "connected"
+        # socket 应保持打开（不再被 finally 关闭）
+        assert runtime.sock is not None
+    finally:
+        runtime.close_session()
+        server.close()
 
 
 def test_client_runtime_tcp_connect_and_handshake():

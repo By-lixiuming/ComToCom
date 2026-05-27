@@ -11,6 +11,7 @@ class ClientRuntime:
         """初始化 Client 运行时，保存连接配置并设置初始状态为 idle。"""
         self.config = config
         self.state = ClientSessionState(status="idle", virtual_port_name="")
+        self.sock = None
 
     def build_handshake_payload(self):
         """根据配置构建握手请求载荷。"""
@@ -64,18 +65,32 @@ class ClientRuntime:
         return self.receive_handshake_result(sock)
 
     def tcp_connect_and_handshake(self) -> bool:
-        """创建 TCP 连接并执行握手，处理网络异常并确保 socket 关闭。"""
+        """创建 TCP 连接并执行握手，成功后保持 socket 打开以供后续桥接使用。"""
         import socket
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             sock.settimeout(5)
             sock.connect((self.config.host, self.config.port))
-            return self.connect_and_handshake(sock)
+            success = self.connect_and_handshake(sock)
+            if success:
+                # 握手成功，保留 socket 供会话使用
+                self.sock = sock
+                return True
+            # 握手失败，关闭连接
+            sock.close()
+            return False
         except (OSError, ConnectionError) as exc:
             # 网络连接失败或握手异常时标记失败
             self.mark_failed(str(exc))
-            return False
-        finally:
-            # 确保 socket 资源被释放
             sock.close()
+            return False
+
+    def close_session(self) -> None:
+        """关闭会话 socket，清理运行时状态。"""
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
