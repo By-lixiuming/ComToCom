@@ -20,6 +20,7 @@ class HostRuntime:
         self.serial_port = None
         self._server_socket: socket.socket | None = None
         self._accept_thread: threading.Thread | None = None
+        self._session_conn: socket.socket | None = None
         self._running = False
         self._listening_port: int = 0
 
@@ -73,6 +74,50 @@ class HostRuntime:
         response = ControlFrame(command="handshake_result", payload={"accepted": accepted, "reason": reason})
         send_frame(sock, response)
 
+    def handle_session_socket(self, sock) -> None:
+        """处理单会话连接：握手成功后保持连接，持续接收网络数据帧写入串口。"""
+        from comtocom.network.socket_frames import recv_frame, send_frame
+        from comtocom.protocol.frames import ControlFrame, DataFrame
+        from comtocom.runtime.bridge_worker import bridge_network_to_serial
+
+        # 接收客户端握手请求
+        request_frame = recv_frame(sock)
+        payload = request_frame.payload
+        try:
+            # 校验串口参数是否匹配
+            accepted, reason = self.validate_handshake(
+                baudrate=payload["baudrate"],
+                data_bits=payload["data_bits"],
+                parity=payload["parity"],
+                stop_bits=payload["stop_bits"],
+            )
+        except (KeyError, TypeError):
+            accepted, reason = False, "无效的握手请求"
+
+        # 发送握手结果
+        send_frame(sock, ControlFrame(command="handshake_result", payload={"accepted": accepted, "reason": reason}))
+        if not accepted:
+            sock.close()
+            return
+
+        # 握手成功，打开串口并标记连接
+        serial_port = self.open_serial()
+        self.mark_connected()
+        self._session_conn = sock
+        try:
+            # 持续接收网络数据并写入串口，直到连接断开或服务停止
+            while self._running:
+                frame = recv_frame(sock)
+                if isinstance(frame, DataFrame):
+                    bridge_network_to_serial(frame, serial_port)
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            # 清理会话状态
+            self.mark_disconnected()
+            self._session_conn = None
+            sock.close()
+
     def start_listening(self) -> None:
         """启动 TCP 监听服务，在后台线程中接受客户端连接。"""
         self._server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -85,25 +130,41 @@ class HostRuntime:
         self._accept_thread.start()
 
     def _accept_loop(self) -> None:
-        """后台线程循环：持续接受客户端连接并触发握手处理。"""
+        """后台线程循环：持续接受客户端连接并触发会话处理。"""
         # 持续接受客户端连接，直到服务停止
         while self._running:
             try:
                 # 接受新客户端连接
                 conn, _addr = self._server_socket.accept()
-                # 使用 with 确保连接处理完成后自动关闭
-                with conn:
-                    self.handle_handshake_socket(conn)
             except OSError:
-                # socket 关闭或异常时退出循环
+                # 服务端 socket 关闭时退出循环
                 break
+            except Exception:
+                # 捕获其他异常，防止单次连接错误导致整个监听线程退出
+                continue
+            # 连接生命周期由 handle_session_socket 管理，不在此处关闭
+            try:
+                self.handle_session_socket(conn)
+            except Exception:
+                # 单个会话异常不应影响后续连接接受
+                pass
 
     def stop(self) -> None:
         """停止监听服务：关闭 socket 并等待接受线程结束。"""
         self._running = False
+        # 关闭活跃会话连接，使会话线程中的 recv_frame 退出
+        if self._session_conn:
+            try:
+                self._session_conn.close()
+            except OSError:
+                pass
+            self._session_conn = None
         # 关闭服务端 socket，中断 accept 阻塞
         if self._server_socket:
-            self._server_socket.close()
+            try:
+                self._server_socket.close()
+            except OSError:
+                pass
             self._server_socket = None
         # 等待接受线程安全退出
         if self._accept_thread and self._accept_thread.is_alive():
