@@ -233,3 +233,89 @@ def test_client_runtime_tcp_connect_and_handshake():
 
     assert success is True
     assert runtime.state.status == "connected"
+
+
+class FakeVirtualSerialPort:
+    """可读写的伪虚拟串口，用于 Client 双向桥接测试。"""
+
+    def __init__(self):
+        self.written = []
+        self.payload = b""
+
+    def write(self, payload: bytes) -> int:
+        self.written.append(payload)
+        return len(payload)
+
+    def read(self, size: int = 4096) -> bytes:
+        """返回预设载荷，第二次返回空字节。"""
+        data, self.payload = self.payload, b""
+        return data
+
+    def close(self) -> None:
+        pass
+
+
+def test_client_runtime_writes_network_payload_into_virtual_serial():
+    """验证网络数据帧载荷可被写入虚拟串口。"""
+    config = ClientConnectionConfig(
+        name="A",
+        host="127.0.0.1",
+        port=9000,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyC2C0",
+        auto_assign_virtual_port=False,
+        log_data=False,
+        data_log_dir="",
+    )
+    runtime = ClientRuntime(config)
+    runtime.virtual_serial_port = FakeVirtualSerialPort()
+
+    left, right = socket.socketpair()
+    try:
+        # 预先发送数据帧到 socket
+        send_frame(right, DataFrame(direction="device_to_client", payload=b"\x55"))
+
+        # 运行 network→virtual serial 桥接
+        worker = threading.Thread(target=runtime.run_network_to_virtual_serial, args=(left,), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+
+        # 验证虚拟串口收到了数据
+        assert runtime.virtual_serial_port.written == [b"\x55"]
+    finally:
+        left.close()
+        right.close()
+
+
+def test_client_runtime_reads_virtual_serial_and_sends_to_network():
+    """验证虚拟串口数据可被读取并封装为 DataFrame 发送到 socket。"""
+    config = ClientConnectionConfig(
+        name="A",
+        host="127.0.0.1",
+        port=9000,
+        serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        virtual_port_name="ttyC2C0",
+        auto_assign_virtual_port=False,
+        log_data=False,
+        data_log_dir="",
+    )
+    runtime = ClientRuntime(config)
+    vsp = FakeVirtualSerialPort()
+    vsp.payload = b"\xAA\xBB"
+    runtime.virtual_serial_port = vsp
+
+    left, right = socket.socketpair()
+    try:
+        # 运行 virtual serial→network 桥接
+        worker = threading.Thread(target=runtime.run_virtual_serial_to_network, args=(right,), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+
+        # 从 socket 读取发送的数据帧
+        frame = recv_frame(left)
+
+        assert frame.direction == "client_to_device"
+        assert frame.payload == b"\xAA\xBB"
+    finally:
+        left.close()
+        right.close()

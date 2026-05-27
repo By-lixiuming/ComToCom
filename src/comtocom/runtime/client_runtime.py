@@ -12,6 +12,7 @@ class ClientRuntime:
         self.config = config
         self.state = ClientSessionState(status="idle", virtual_port_name="")
         self.sock = None
+        self.virtual_serial_port = None
 
     def build_handshake_payload(self):
         """根据配置构建握手请求载荷。"""
@@ -87,10 +88,43 @@ class ClientRuntime:
             return False
 
     def close_session(self) -> None:
-        """关闭会话 socket，清理运行时状态。"""
+        """关闭会话 socket 和虚拟串口，清理运行时状态。"""
         if self.sock is not None:
             try:
                 self.sock.close()
             except OSError:
                 pass
             self.sock = None
+        if self.virtual_serial_port is not None:
+            try:
+                self.virtual_serial_port.close()
+            except (OSError, AttributeError):
+                pass
+            self.virtual_serial_port = None
+
+    def run_network_to_virtual_serial(self, sock) -> None:
+        """持续从 socket 接收数据帧并写入虚拟串口，直到连接断开。"""
+        from comtocom.network.socket_frames import recv_frame
+        from comtocom.protocol.frames import DataFrame
+
+        try:
+            while True:
+                # 接收网络数据帧
+                frame = recv_frame(sock)
+                if isinstance(frame, DataFrame):
+                    # 将数据帧载荷写入虚拟串口
+                    self.virtual_serial_port.write(frame.payload)
+        except (ConnectionError, OSError):
+            # 连接断开时退出循环
+            pass
+
+    def run_virtual_serial_to_network(self, sock) -> None:
+        """持续从虚拟串口读取数据并封装为数据帧发送到 socket。"""
+        from comtocom.runtime.bridge_worker import bridge_serial_to_network
+
+        while True:
+            # 从虚拟串口读取数据并发送到网络
+            written = bridge_serial_to_network(sock, self.virtual_serial_port, "client_to_device")
+            if written == 0:
+                # 虚拟串口无数据，退出循环
+                break
