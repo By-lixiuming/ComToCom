@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import field, dataclass
+from dataclasses import dataclass
 
 
 @dataclass(slots=True)
@@ -38,6 +38,6 @@ class HostServiceConfig:
 
 @dataclass(slots=True)
 class AppConfig:
-    """应用完整配置：包含服务端与客户端的所有配置项。"""
-    host_configs: list[HostServiceConfig] = field(default_factory=list)
-    client_configs: list[ClientConnectionConfig] = field(default_factory=list)
+    """应用完整配置：包含最后一次使用的主机和客户端配置。"""
+    last_host_config: HostServiceConfig | None = None
+    last_client_config: ClientConnectionConfig | None = None
