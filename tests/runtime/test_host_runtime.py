@@ -1,9 +1,9 @@
 import socket
-import time
+import threading
 
 from comtocom.domain.models import HostServiceConfig, SerialSettings
 from comtocom.network.socket_frames import recv_frame, send_frame
-from comtocom.protocol.frames import ControlFrame
+from comtocom.protocol.frames import ControlFrame, DataFrame
 from comtocom.runtime.host_runtime import HostRuntime
 from comtocom.serial.real_serial import RealSerialPort
 
@@ -171,3 +171,92 @@ def test_host_runtime_tcp_listen_and_handshake():
         client.close()
     finally:
         runtime.stop()
+
+
+def test_host_runtime_keeps_connection_open_after_handshake():
+    """验证握手成功后 socket 保持打开，数据帧可被转发到串口。"""
+    runtime = HostRuntime(
+        HostServiceConfig(
+            name="host",
+            serial_port="COM3",
+            listen_port=0,
+            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        ),
+        serial_factory=lambda config: FakeSerial(),
+    )
+
+    left, right = socket.socketpair()
+    try:
+        # 模拟运行状态（在真实使用中由 start_listening 设置）
+        runtime._running = True
+
+        # 先发送握手帧和数据帧（socketpair 有缓冲区，不会阻塞）
+        send_frame(
+            left,
+            ControlFrame(
+                command="handshake",
+                payload={"baudrate": 115200, "data_bits": 8, "parity": "N", "stop_bits": 1},
+            ),
+        )
+        send_frame(left, DataFrame(direction="client_to_device", payload=b"\x01"))
+
+        # 在后台线程中处理会话
+        worker = threading.Thread(target=runtime.handle_session_socket, args=(right,), daemon=True)
+        worker.start()
+
+        # 读取握手响应
+        response = recv_frame(left)
+        assert response.payload["accepted"] is True
+
+        # 等待会话线程处理完数据帧
+        worker.join(timeout=2)
+
+        # 验证串口收到了数据
+        assert runtime.serial_port.written == [b"\x01"]
+    finally:
+        left.close()
+        right.close()
+
+
+class FakeSerialWithRead(FakeSerial):
+    """带有可读数据的伪串口，用于测试 serial→network 方向。"""
+
+    def __init__(self, payload: bytes):
+        super().__init__()
+        self.payload = payload
+
+    def read(self, size: int = 4096) -> bytes:
+        """返回预设载荷，第二次返回空字节以退出循环。"""
+        data, self.payload = self.payload, b""
+        return data
+
+
+def test_host_runtime_forwards_serial_data_to_network():
+    """验证串口数据可被读取并封装为 DataFrame 发送到 socket。"""
+    runtime = HostRuntime(
+        HostServiceConfig(
+            name="host",
+            serial_port="COM3",
+            listen_port=0,
+            serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
+        ),
+        serial_factory=lambda config: FakeSerialWithRead(b"\xAA\xBB"),
+    )
+    runtime._running = True
+    runtime.serial_port = runtime.open_serial()
+
+    left, right = socket.socketpair()
+    try:
+        # 在后台线程中运行 serial→network 桥接
+        worker = threading.Thread(target=runtime.run_serial_to_network, args=(right,), daemon=True)
+        worker.start()
+        worker.join(timeout=2)
+
+        # 从 socket 读取发送的数据帧
+        frame = recv_frame(left)
+
+        assert frame.direction == "device_to_client"
+        assert frame.payload == b"\xAA\xBB"
+    finally:
+        left.close()
+        right.close()
