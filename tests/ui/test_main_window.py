@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QLineEdit
+from PyQt6.QtWidgets import QComboBox, QLineEdit
 
 from comtocom.ui.main_window import MainWindow
 
@@ -38,3 +38,39 @@ def test_host_widget_exposes_status_label(qtbot):
     host_widget = window.stack.widget(0)
 
     assert host_widget.status_label.text() == "未启动"
+
+
+def test_host_widget_contains_serial_param_combos(qtbot):
+    """HostWidget 应包含串口参数下拉框。"""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    host_widget = window.stack.widget(0)
+    assert host_widget.findChild(QComboBox, "baudrate_combo") is not None
+    assert host_widget.findChild(QComboBox, "data_bits_combo") is not None
+    assert host_widget.findChild(QComboBox, "parity_combo") is not None
+    assert host_widget.findChild(QComboBox, "stop_bits_combo") is not None
+
+
+def test_client_widget_contains_serial_param_combos(qtbot):
+    """ClientWidget 应包含串口参数下拉框。"""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    client_widget = window.stack.widget(1)
+    assert client_widget.findChild(QComboBox, "baudrate_combo") is not None
+    assert client_widget.findChild(QComboBox, "data_bits_combo") is not None
+    assert client_widget.findChild(QComboBox, "parity_combo") is not None
+    assert client_widget.findChild(QComboBox, "stop_bits_combo") is not None
+
+
+def test_serial_param_combos_have_correct_defaults(qtbot):
+    """串口参数下拉框默认值应为 115200/8/None/1。"""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    host_widget = window.stack.widget(0)
+    assert host_widget.findChild(QComboBox, "baudrate_combo").currentText() == "115200"
+    assert host_widget.findChild(QComboBox, "data_bits_combo").currentText() == "8"
+    assert host_widget.findChild(QComboBox, "parity_combo").currentText() == "None"
+    assert host_widget.findChild(QComboBox, "stop_bits_combo").currentText() == "1"
