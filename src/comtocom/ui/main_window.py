@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QComboBox, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
 from comtocom.ui.client_widget import ClientWidget
@@ -12,6 +13,7 @@ class MainWindow(QMainWindow):
         """初始化主窗口，设置模式选择、控制器和 UI 布局。"""
         super().__init__()
         self.context = context
+        self._tray_controller = None
         self.setWindowTitle("ComToCom")
         # 创建模式切换下拉框并填充选项
         self.mode_selector = QComboBox()
@@ -63,3 +65,11 @@ class MainWindow(QMainWindow):
             client_widget.parity_combo.setCurrentText(parity_map.get(client_config["parity"], "None"))
             client_widget.stop_bits_combo.setCurrentText(str(client_config["stop_bits"]))
             client_widget.data_log_checkbox.setChecked(client_config["enable_data_log"])
+
+    def closeEvent(self, event: QEvent) -> None:
+        """关闭事件：若有托盘图标则最小化到托盘，否则正常退出。"""
+        if self._tray_controller is not None:
+            event.ignore()
+            self.hide()
+        else:
+            event.accept()

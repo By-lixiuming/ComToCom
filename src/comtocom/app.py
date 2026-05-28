@@ -9,6 +9,7 @@ from PyQt6.QtCore import QPoint, QRect
 from PyQt6.QtWidgets import QApplication
 
 from comtocom.ui.main_window import MainWindow
+from comtocom.ui.tray import TrayController
 from comtocom.ui.viewmodels import AppContext
 
 
@@ -51,6 +52,10 @@ def center_window_on_screen(window: MainWindow) -> None:
 
 def present_main_window(window: MainWindow) -> MainWindow:
     """显示主窗口并执行居中、前置、激活操作，确保启动时足够显眼。"""
+    # 初始化系统托盘
+    tray = TrayController(window)
+    window._tray_controller = tray
+    tray.show()
     window.show()
     center_window_on_screen(window)
     window.raise_()
