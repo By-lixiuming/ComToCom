@@ -1,4 +1,6 @@
-from PyQt6.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+from comtocom.serial.scan import scan_serial_ports
 
 BAUDRATE_OPTIONS = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"]
 DATA_BITS_OPTIONS = ["5", "6", "7", "8"]
@@ -11,8 +13,12 @@ class HostWidget(QWidget):
         """初始化物理机模式面板，创建表单输入和启停控制按钮。"""
         super().__init__()
         self.controller = controller
-        # 创建串口和端口输入框
-        self.serial_port_input = QLineEdit(objectName="serial_port_input")
+        # 创建串口下拉选框和刷新按钮
+        self.serial_port_combo = QComboBox(objectName="serial_port_combo")
+        self.serial_port_combo.setEditable(True)
+        self.refresh_ports_button = QPushButton("刷新")
+        self.refresh_ports_button.clicked.connect(self._refresh_serial_ports)
+        # 创建监听端口输入框
         self.listen_port_input = QLineEdit(objectName="listen_port_input")
         # 创建串口参数下拉框
         self.baudrate_combo = QComboBox(objectName="baudrate_combo")
@@ -30,9 +36,13 @@ class HostWidget(QWidget):
         self.stop_button = QPushButton("停止")
         self.stop_button.setVisible(False)
         self.status_label = QLabel("未启动")
+        # 串口行：下拉框 + 刷新按钮
+        serial_port_row = QHBoxLayout()
+        serial_port_row.addWidget(self.serial_port_combo, stretch=1)
+        serial_port_row.addWidget(self.refresh_ports_button)
         # 构建表单布局
         form = QFormLayout()
-        form.addRow("真实串口", self.serial_port_input)
+        form.addRow("真实串口", serial_port_row)
         form.addRow("监听端口", self.listen_port_input)
         form.addRow("波特率", self.baudrate_combo)
         form.addRow("数据位", self.data_bits_combo)
@@ -50,6 +60,23 @@ class HostWidget(QWidget):
         # 如果有控制器，连接状态变更信号到状态标签
         if controller:
             controller.status_changed.connect(self.status_label.setText)
+        # 初始扫描串口
+        self._refresh_serial_ports()
+
+    def _refresh_serial_ports(self) -> None:
+        """扫描并刷新串口下拉列表。"""
+        current = self.serial_port_combo.currentText()
+        self.serial_port_combo.clear()
+        ports = scan_serial_ports()
+        for info in ports:
+            self.serial_port_combo.addItem(info.device)
+        # 恢复之前选中的串口
+        if current:
+            index = self.serial_port_combo.findText(current)
+            if index >= 0:
+                self.serial_port_combo.setCurrentIndex(index)
+            else:
+                self.serial_port_combo.setEditText(current)
 
     def get_serial_settings(self) -> dict:
         """获取当前串口参数下拉框的值。"""
@@ -66,7 +93,7 @@ class HostWidget(QWidget):
             port = int(self.listen_port_input.text() or "0")
             serial_params = self.get_serial_settings()
             self.controller.start(
-                self.serial_port_input.text(),
+                self.serial_port_combo.currentText(),
                 port,
                 baudrate=serial_params["baudrate"],
                 data_bits=serial_params["data_bits"],

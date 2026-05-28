@@ -60,7 +60,7 @@ class MainWindow(QMainWindow):
         host_config = self.host_controller.load_last_config()
         if host_config:
             host_widget = self.stack.widget(0)
-            host_widget.serial_port_input.setText(host_config["serial_port"])
+            host_widget.serial_port_combo.setCurrentText(host_config["serial_port"])
             host_widget.listen_port_input.setText(host_config["listen_port"])
             host_widget.baudrate_combo.setCurrentText(str(host_config["baudrate"]))
             host_widget.data_bits_combo.setCurrentText(str(host_config["data_bits"]))

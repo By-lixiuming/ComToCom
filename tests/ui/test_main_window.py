@@ -14,12 +14,14 @@ def test_main_window_switches_between_modes(qtbot):
     assert window.stack.currentIndex() == 1
 
 
-def test_host_widget_contains_serial_and_port_fields(qtbot):
+def test_host_widget_contains_serial_port_combo(qtbot):
+    """HostWidget 应包含串口下拉选框和刷新按钮。"""
     window = MainWindow()
     qtbot.addWidget(window)
 
     host_widget = window.stack.widget(0)
-    assert host_widget.findChild(QLineEdit, "serial_port_input") is not None
+    assert host_widget.findChild(QComboBox, "serial_port_combo") is not None
+    assert host_widget.refresh_ports_button is not None
 
 
 def test_client_widget_exposes_status_label(qtbot):
