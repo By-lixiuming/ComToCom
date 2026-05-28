@@ -29,12 +29,12 @@ def create_virtual_serial(runtime_dir: Path) -> VirtualSerialAdapter:
         from comtocom.virtual_serial.linux_pty import LinuxPtyVirtualSerial
         return LinuxPtyVirtualSerial(runtime_dir)
     if platform_name == "windows":
-        from comtocom.dependencies.checker import DependencyStatus, detect_windows_dependency
-        from pathlib import Path as P
-        status = detect_windows_dependency(P("setupc.exe"))
-        if status != DependencyStatus.READY:
+        from comtocom.virtual_serial.windows_installer import detect_setupc
+        setupc_path = detect_setupc()
+        if setupc_path is None:
             raise RuntimeError(
                 "com0com 未安装，请先手动安装 com0com 后重试。"
             )
-        raise NotImplementedError("Windows com0com 适配器尚未实现")
+        from comtocom.virtual_serial.windows_com0com import WindowsCom0comVirtualSerial
+        return WindowsCom0comVirtualSerial(setupc_path)
     raise RuntimeError(f"不支持的平台: {platform_name}")
