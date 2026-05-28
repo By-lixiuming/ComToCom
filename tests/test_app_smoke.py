@@ -63,6 +63,16 @@ def test_build_scripts_exist():
     assert Path("scripts/build_linux.sh").exists()
 
 
+def test_build_scripts_use_correct_entrypoint():
+    """构建脚本应使用正确的 PyInstaller 入口点。"""
+    linux_script = Path("scripts/build_linux.sh").read_text(encoding="utf-8")
+    windows_script = Path("scripts/build_windows.ps1").read_text(encoding="utf-8")
+    assert "src/comtocom/app.py" in linux_script
+    assert "src/comtocom/app.py" in windows_script
+    assert "src/comtocom.app" not in linux_script
+    assert "src/comtocom.app" not in windows_script
+
+
 def test_readme_mentions_phase2_runtime_flow():
     text = Path("README.md").read_text(encoding="utf-8")
     assert "物理机模式" in text
