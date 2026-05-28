@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent
-from PyQt6.QtWidgets import QComboBox, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QMainWindow, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtCore import Qt
 
 from comtocom.ui.client_widget import ClientWidget
 from comtocom.ui.host_widget import HostWidget
+from comtocom.ui.log_viewer import LogViewerWidget
 from comtocom.ui.viewmodels import AppContext, ClientController, HostController
 
 
@@ -28,11 +30,24 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(HostWidget(controller=self.host_controller))
         self.stack.addWidget(ClientWidget(controller=self.client_controller))
 
-        # 构建主布局容器，顶部为模式下拉框，下方为堆叠面板
+        # 创建日志查看器
+        self.log_viewer = LogViewerWidget()
+        if self.context is not None:
+            log_path = self.context.store.path.parent / "logs" / "runtime.log"
+            self.log_viewer.set_log_path(log_path)
+
+        # 使用分割器上下排列模式面板和日志查看器
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.addWidget(self.stack)
+        splitter.addWidget(self.log_viewer)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+
+        # 构建主布局容器，顶部为模式下拉框，下方为分割器
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(self.mode_selector)
-        layout.addWidget(self.stack)
+        layout.addWidget(splitter)
         self.setCentralWidget(container)
         # 模式切换时自动切换对应的堆叠面板
         self.mode_selector.currentIndexChanged.connect(self.stack.setCurrentIndex)
