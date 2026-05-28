@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import platform
+import sys
 from dataclasses import dataclass
 
 from serial.tools.list_ports import comports
@@ -18,13 +20,49 @@ def scan_serial_ports() -> list[SerialPortInfo]:
 
     Linux 下 /dev/ttyS* 通常是主板内置 UART，大多没有外接设备，
     默认只返回 USB 串口（ttyUSB*、ttyACM*）和有实际硬件 ID 的端口。
+    同时检测 socat 等工具创建的 PTY 虚拟串口。
     """
     all_ports = comports()
     filtered = []
     for p in all_ports:
         if _is_useful_port(p):
             filtered.append(SerialPortInfo(device=p.device, description=p.description))
+
+    # Linux 下额外扫描 PTY 虚拟串口（socat 等工具创建）
+    if platform.system().lower() == "linux":
+        existing_devices = {info.device for info in filtered}
+        for pty_info in _scan_pty_devices():
+            if pty_info.device not in existing_devices:
+                filtered.append(pty_info)
+
     return filtered
+
+
+def _scan_pty_devices() -> list[SerialPortInfo]:
+    """扫描 /dev/pts/ 下的 PTY 设备，排除当前终端自身的 PTY。"""
+    pts_dir = "/dev/pts"
+    if not os.path.isdir(pts_dir):
+        return []
+
+    # 获取当前终端的 PTY 编号，排除自身
+    own_pts = None
+    try:
+        if sys.stdin.isatty():
+            own_pts = os.ttyname(sys.stdin.fileno())
+    except OSError:
+        pass
+
+    result = []
+    for entry in sorted(os.listdir(pts_dir)):
+        device = os.path.join(pts_dir, entry)
+        # 排除当前终端自身
+        if device == own_pts:
+            continue
+        # 只保留字符设备文件
+        if not os.path.exists(device):
+            continue
+        result.append(SerialPortInfo(device=device, description="PTY 虚拟串口"))
+    return result
 
 
 def _is_useful_port(port) -> bool:

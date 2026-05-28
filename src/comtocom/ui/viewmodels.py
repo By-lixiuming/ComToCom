@@ -38,6 +38,8 @@ class AppContext:
 class HostController(QObject):
     """物理机端控制器，管理监听服务的启动和停止。"""
     status_changed = pyqtSignal(str)
+    serial_data = pyqtSignal(bytes, str)
+    network_data = pyqtSignal(bytes, str)
 
     def __init__(self, context: AppContext | None = None) -> None:
         """初始化物理机端控制器，设置运行时和运行状态。"""
@@ -74,7 +76,7 @@ class HostController(QObject):
     ) -> None:
         """启动物理机监听服务并建立 TCP 监听端口。"""
         if self._running:
-            return
+            self.stop()
         config = HostServiceConfig(
             name="物理机",
             serial_port=serial_port,
@@ -83,10 +85,21 @@ class HostController(QObject):
         )
         if self._context is not None:
             self._context.store.save_host_config(config)
-        self.runtime = HostRuntime(config, serial_factory=RealSerialPort.from_host_config)
+        self.runtime = HostRuntime(config, serial_factory=RealSerialPort.from_host_config,
+                                   on_serial_data=self.serial_data.emit, on_network_data=self.network_data.emit)
         self.runtime.start_listening()
         self._running = True
         self.status_changed.emit(f"监听中 端口 {self.runtime.listening_port}")
+
+    def send_to_serial(self, data: bytes) -> None:
+        """手动向真实串口写入数据。"""
+        if self.runtime:
+            self.runtime.send_to_serial(data)
+
+    def send_to_network(self, data: bytes) -> None:
+        """手动通过 TCP 发送数据给对端。"""
+        if self.runtime:
+            self.runtime.send_to_network(data)
 
     def stop(self) -> None:
         """停止物理机监听服务并释放资源。"""
@@ -100,6 +113,7 @@ class HostController(QObject):
 class ClientController(QObject):
     """服务机端控制器，管理与远程主机的 TCP 连接。"""
     status_changed = pyqtSignal(str)
+    serial_data = pyqtSignal(bytes, str)
 
     def __init__(self, context: AppContext | None = None) -> None:
         """初始化服务机端控制器，设置运行时。"""
@@ -150,7 +164,7 @@ class ClientController(QObject):
         )
         if self._context is not None:
             self._context.store.save_client_config(config)
-        self.runtime = ClientRuntime(config)
+        self.runtime = ClientRuntime(config, on_serial_data=self.serial_data.emit)
         self.status_changed.emit("连接中...")
 
         def _connect() -> None:
@@ -169,3 +183,8 @@ class ClientController(QObject):
             self.runtime.close_session()
             self.runtime = None
             self.status_changed.emit("已断开")
+
+    def send_to_virtual_serial(self, data: bytes) -> None:
+        """手动向虚拟串口写入数据。"""
+        if self.runtime:
+            self.runtime.send_to_virtual_serial(data)

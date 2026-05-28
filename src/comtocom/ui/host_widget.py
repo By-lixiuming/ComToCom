@@ -1,6 +1,8 @@
 from PyQt6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from comtocom.serial.scan import scan_serial_ports
+from comtocom.ui.collapsible_box import CollapsibleBox
+from comtocom.ui.debug_panel import DebugPanel
 
 BAUDRATE_OPTIONS = ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"]
 DATA_BITS_OPTIONS = ["5", "6", "7", "8"]
@@ -13,14 +15,12 @@ class HostWidget(QWidget):
         """初始化物理机模式面板，创建表单输入和启停控制按钮。"""
         super().__init__()
         self.controller = controller
-        # 创建串口下拉选框和刷新按钮
+        # ── 区域一：物理机设置 ──
         self.serial_port_combo = QComboBox(objectName="serial_port_combo")
         self.serial_port_combo.setEditable(True)
         self.refresh_ports_button = QPushButton("刷新")
         self.refresh_ports_button.clicked.connect(self._refresh_serial_ports)
-        # 创建监听端口输入框
         self.listen_port_input = QLineEdit(objectName="listen_port_input")
-        # 创建串口参数下拉框
         self.baudrate_combo = QComboBox(objectName="baudrate_combo")
         self.baudrate_combo.addItems(BAUDRATE_OPTIONS)
         self.baudrate_combo.setCurrentText("115200")
@@ -31,16 +31,13 @@ class HostWidget(QWidget):
         self.parity_combo.addItems(PARITY_OPTIONS)
         self.stop_bits_combo = QComboBox(objectName="stop_bits_combo")
         self.stop_bits_combo.addItems(STOP_BITS_OPTIONS)
-        # 创建启动/停止按钮，初始仅显示启动按钮
         self.start_button = QPushButton("启动")
         self.stop_button = QPushButton("停止")
         self.stop_button.setVisible(False)
         self.status_label = QLabel("未启动")
-        # 串口行：下拉框 + 刷新按钮
         serial_port_row = QHBoxLayout()
         serial_port_row.addWidget(self.serial_port_combo, stretch=1)
         serial_port_row.addWidget(self.refresh_ports_button)
-        # 构建表单布局
         form = QFormLayout()
         form.addRow("真实串口", serial_port_row)
         form.addRow("监听端口", self.listen_port_input)
@@ -48,19 +45,35 @@ class HostWidget(QWidget):
         form.addRow("数据位", self.data_bits_combo)
         form.addRow("校验位", self.parity_combo)
         form.addRow("停止位", self.stop_bits_combo)
-        # 构建主垂直布局
+        self.settings_box = CollapsibleBox("物理机设置")
+        sl = self.settings_box.content_layout()
+        sl.addLayout(form)
+        sl.addWidget(self.status_label)
+        sl.addWidget(self.start_button)
+        sl.addWidget(self.stop_button)
+        # ── 区域二：串口收发 ──
+        self.serial_debug_panel = DebugPanel(send_labels=["发到串口"])
+        self.serial_debug_panel.send_buttons[0].clicked.connect(self._on_send_serial)
+        self.serial_debug_box = CollapsibleBox("串口收发")
+        self.serial_debug_box.content_layout().addWidget(self.serial_debug_panel)
+        # ── 区域三：与服务机通信 ──
+        self.network_debug_panel = DebugPanel(send_labels=["发到网络"])
+        self.network_debug_panel.send_buttons[0].clicked.connect(self._on_send_network)
+        self.network_debug_box = CollapsibleBox("与服务机通信")
+        self.network_debug_box.content_layout().addWidget(self.network_debug_panel)
+        # ── 主布局 ──
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(self.status_label)
-        layout.addWidget(self.start_button)
-        layout.addWidget(self.stop_button)
-        # 绑定按钮点击事件
+        layout.addWidget(self.settings_box)
+        layout.addWidget(self.serial_debug_box)
+        layout.addWidget(self.network_debug_box)
+        layout.addStretch()
+        # 绑定事件
         self.start_button.clicked.connect(self._on_start)
         self.stop_button.clicked.connect(self._on_stop)
-        # 如果有控制器，连接状态变更信号到状态标签
         if controller:
             controller.status_changed.connect(self.status_label.setText)
-        # 初始扫描串口
+            controller.serial_data.connect(self.serial_debug_panel.append_data)
+            controller.network_data.connect(self.network_debug_panel.append_data)
         self._refresh_serial_ports()
 
     def _refresh_serial_ports(self) -> None:
@@ -70,7 +83,6 @@ class HostWidget(QWidget):
         ports = scan_serial_ports()
         for info in ports:
             self.serial_port_combo.addItem(info.device)
-        # 恢复之前选中的串口
         if current:
             index = self.serial_port_combo.findText(current)
             if index >= 0:
@@ -109,3 +121,17 @@ class HostWidget(QWidget):
             self.controller.stop()
             self.start_button.setVisible(True)
             self.stop_button.setVisible(False)
+
+    def _on_send_serial(self) -> None:
+        """处理发到串口按钮点击事件。"""
+        if self.controller:
+            data = self.serial_debug_panel.send_input.text().encode("utf-8")
+            if data:
+                self.controller.send_to_serial(data)
+
+    def _on_send_network(self) -> None:
+        """处理发到网络按钮点击事件。"""
+        if self.controller:
+            data = self.network_debug_panel.send_input.text().encode("utf-8")
+            if data:
+                self.controller.send_to_network(data)

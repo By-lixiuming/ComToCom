@@ -13,7 +13,9 @@ from comtocom.network.host_server import HandshakeRequest, HostSessionPolicy
 class HostRuntime:
     """Host 端运行时，负责 TCP 监听、串口管理与握手验证。"""
 
-    def __init__(self, config: HostServiceConfig, serial_factory: Callable[[HostServiceConfig], Any]):
+    def __init__(self, config: HostServiceConfig, serial_factory: Callable[[HostServiceConfig], Any],
+                 on_serial_data: Callable[[bytes, str], None] | None = None,
+                 on_network_data: Callable[[bytes, str], None] | None = None):
         """初始化 Host 运行时，保存配置并创建会话策略对象。"""
         self.config = config
         self.serial_factory = serial_factory
@@ -24,6 +26,8 @@ class HostRuntime:
         self._session_conn: socket.socket | None = None
         self._running = False
         self._listening_port: int = 0
+        self._on_serial_data = on_serial_data
+        self._on_network_data = on_network_data
         # 根据配置决定是否启用数据日志
         self.log_service = self._create_log_service()
 
@@ -102,22 +106,30 @@ class HostRuntime:
         from comtocom.runtime.bridge_worker import bridge_network_to_serial
 
         while self._running:
-            # 接收网络数据帧
             frame = recv_frame(sock)
             if isinstance(frame, DataFrame):
-                # 将数据帧载荷写入串口
                 bridge_network_to_serial(frame, self.serial_port, self.log_service)
+                if self._on_network_data:
+                    self._on_network_data(frame.payload, "Rx")
+                if self._on_serial_data:
+                    self._on_serial_data(frame.payload, "Tx")
 
     def run_serial_to_network(self, sock) -> None:
         """持续从串口读取数据并封装为数据帧发送到 socket，直到读取为空或异常。"""
-        from comtocom.runtime.bridge_worker import bridge_serial_to_network
+        from comtocom.network.socket_frames import send_frame
+        from comtocom.protocol.frames import DataFrame
 
         while self._running:
-            # 从串口读取数据并发送到网络
-            written = bridge_serial_to_network(sock, self.serial_port, "device_to_client", self.log_service)
-            if written == 0:
-                # 串口无数据，退出循环
+            payload = self.serial_port.read(4096)
+            if not payload:
                 break
+            if self.log_service:
+                self.log_service.write_data("device_to_client", payload)
+            if self._on_serial_data:
+                self._on_serial_data(payload, "Rx")
+            send_frame(sock, DataFrame(direction="device_to_client", payload=payload))
+            if self._on_network_data:
+                self._on_network_data(payload, "Tx")
 
     def handle_session_socket(self, sock) -> None:
         """处理单会话连接：握手成功后启动双向桥接线程。"""
@@ -177,9 +189,23 @@ class HostRuntime:
 
     def start_listening(self) -> None:
         """启动 TCP 监听服务，在后台线程中接受客户端连接。"""
+        # 若已有监听在运行，先停止并等待端口释放
+        if self._running:
+            self.stop()
+            import time
+            time.sleep(0.1)
         self._server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._server_socket.bind(("0.0.0.0", self.config.listen_port))
+        try:
+            self._server_socket.bind(("0.0.0.0", self.config.listen_port))
+        except OSError:
+            # 端口可能仍被占用，等待后重试一次
+            self._server_socket.close()
+            import time
+            time.sleep(0.5)
+            self._server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self._server_socket.bind(("0.0.0.0", self.config.listen_port))
         self._listening_port = self._server_socket.getsockname()[1]
         self._server_socket.listen(1)
         self._running = True
@@ -206,6 +232,25 @@ class HostRuntime:
                 # 单个会话异常不应影响后续连接接受
                 pass
 
+    def send_to_serial(self, data: bytes) -> int:
+        """手动向真实串口写入数据，返回写入字节数。"""
+        if self.serial_port:
+            result = self.serial_port.write(data)
+            if self._on_serial_data:
+                self._on_serial_data(data, "Tx")
+            return result
+        return 0
+
+    def send_to_network(self, data: bytes) -> None:
+        """手动通过 TCP 发送数据给对端。"""
+        from comtocom.network.socket_frames import send_frame
+        from comtocom.protocol.frames import DataFrame
+
+        if self._session_conn:
+            send_frame(self._session_conn, DataFrame(direction="debug_send", payload=data))
+            if self._on_network_data:
+                self._on_network_data(data, "Tx")
+
     def stop(self) -> None:
         """停止监听服务：关闭 socket 并等待接受线程结束。"""
         self._running = False
@@ -218,6 +263,11 @@ class HostRuntime:
             self._session_conn = None
         # 关闭服务端 socket，中断 accept 阻塞
         if self._server_socket:
+            try:
+                # shutdown 强制中断 accept() 阻塞，确保线程立即退出
+                self._server_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             try:
                 self._server_socket.close()
             except OSError:
