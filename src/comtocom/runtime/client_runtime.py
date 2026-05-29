@@ -9,7 +9,7 @@ class ClientRuntime:
     """Client 端运行时，负责 TCP 连接管理与握手流程。"""
 
     def __init__(self, config: ClientConnectionConfig, virtual_adapter=None,
-                 on_serial_data=None) -> None:
+                 on_serial_data=None, on_network_data=None) -> None:
         """初始化 Client 运行时，保存连接配置并设置初始状态为 idle。"""
         self.config = config
         self.state = ClientSessionState(status="idle", virtual_port_name="")
@@ -17,6 +17,7 @@ class ClientRuntime:
         self.virtual_serial_port = None
         self._virtual_adapter = virtual_adapter
         self._on_serial_data = on_serial_data
+        self._on_network_data = on_network_data
         # 根据配置决定是否启用数据日志
         self.log_service = self._create_log_service()
 
@@ -140,12 +141,14 @@ class ClientRuntime:
             return False
 
     def send_to_virtual_serial(self, data: bytes) -> int:
-        """手动向虚拟串口写入数据，返回写入字节数。"""
-        if self.virtual_serial_port:
-            result = self.virtual_serial_port.write(data)
+        """手动发送数据到物理机真实串口（通过网络转发）。"""
+        if self.sock:
+            from comtocom.network.socket_frames import send_frame
+            from comtocom.protocol.frames import DataFrame
+            send_frame(self.sock, DataFrame(direction="client_to_device", payload=data))
             if self._on_serial_data:
                 self._on_serial_data(data, "Tx")
-            return result
+            return len(data)
         return 0
 
     def send_to_network(self, data: bytes) -> None:
@@ -187,6 +190,8 @@ class ClientRuntime:
                 frame = recv_frame(sock)
                 if isinstance(frame, DataFrame):
                     bridge_network_to_serial(frame, self.virtual_serial_port, self.log_service)
+                    if self._on_network_data:
+                        self._on_network_data(frame.payload, "Rx")
                     if self._on_serial_data:
                         self._on_serial_data(frame.payload, "Tx")
         except (ConnectionError, OSError):
@@ -194,13 +199,17 @@ class ClientRuntime:
 
     def run_virtual_serial_to_network(self, sock) -> None:
         """持续从虚拟串口读取数据并封装为数据帧发送到 socket。"""
+        import time
         from comtocom.network.socket_frames import send_frame
         from comtocom.protocol.frames import DataFrame
 
         while True:
+            if self.virtual_serial_port is None:
+                break
             payload = self.virtual_serial_port.read(4096)
             if not payload:
-                break
+                time.sleep(0.01)
+                continue
             if self.log_service:
                 self.log_service.write_data("client_to_device", payload)
             if self._on_serial_data:

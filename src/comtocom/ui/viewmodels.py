@@ -114,6 +114,7 @@ class ClientController(QObject):
     """服务机端控制器，管理与远程主机的 TCP 连接。"""
     status_changed = pyqtSignal(str)
     serial_data = pyqtSignal(bytes, str)
+    network_data = pyqtSignal(bytes, str)
 
     def __init__(self, context: AppContext | None = None) -> None:
         """初始化服务机端控制器，设置运行时。"""
@@ -164,7 +165,7 @@ class ClientController(QObject):
         )
         if self._context is not None:
             self._context.store.save_client_config(config)
-        self.runtime = ClientRuntime(config, on_serial_data=self.serial_data.emit)
+        self.runtime = ClientRuntime(config, on_serial_data=self.serial_data.emit, on_network_data=self.network_data.emit)
         self.status_changed.emit("连接中...")
 
         def _connect() -> None:

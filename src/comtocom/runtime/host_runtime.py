@@ -115,14 +115,16 @@ class HostRuntime:
                     self._on_serial_data(frame.payload, "Tx")
 
     def run_serial_to_network(self, sock) -> None:
-        """持续从串口读取数据并封装为数据帧发送到 socket，直到读取为空或异常。"""
+        """持续从串口读取数据并封装为数据帧发送到 socket。"""
+        import time
         from comtocom.network.socket_frames import send_frame
         from comtocom.protocol.frames import DataFrame
 
         while self._running:
             payload = self.serial_port.read(4096)
             if not payload:
-                break
+                time.sleep(0.01)
+                continue
             if self.log_service:
                 self.log_service.write_data("device_to_client", payload)
             if self._on_serial_data:

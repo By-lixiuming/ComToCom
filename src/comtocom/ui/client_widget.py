@@ -64,6 +64,7 @@ class ClientWidget(QWidget):
         if controller:
             controller.status_changed.connect(self._on_status_changed)
             controller.serial_data.connect(self.debug_panel.append_data)
+            controller.network_data.connect(self.debug_panel.append_data)
 
     def get_serial_settings(self) -> dict:
         """获取当前串口参数下拉框的值。"""
