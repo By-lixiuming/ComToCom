@@ -14,6 +14,7 @@ class ClientWidget(QWidget):
         """初始化服务机模式面板，创建连接表单和数据记录选项。"""
         super().__init__()
         self.controller = controller
+        self._serial_connected = False
         # ── 区域一：服务机设置 ──
         self.host_input = QLineEdit(objectName="host_input")
         self.port_input = QLineEdit(objectName="port_input")
@@ -49,7 +50,8 @@ class ClientWidget(QWidget):
         sl.addWidget(self.connect_button)
         sl.addWidget(self.disconnect_button)
         # ── 区域二：收发调试 ──
-        self.debug_panel = DebugPanel(send_labels=["发到虚拟串口"])
+        self.debug_panel = DebugPanel(send_labels=["发到虚拟串口"], show_connect=True)
+        self.debug_panel.connect_clicked.connect(self._on_serial_connect)
         self.debug_panel.send_buttons[0].clicked.connect(self._on_send)
         self.debug_box = CollapsibleBox("收发调试")
         self.debug_box.content_layout().addWidget(self.debug_panel)
@@ -59,8 +61,8 @@ class ClientWidget(QWidget):
         layout.addWidget(self.debug_box)
         layout.addStretch()
         # 绑定事件
-        self.connect_button.clicked.connect(self._on_connect)
-        self.disconnect_button.clicked.connect(self._on_disconnect)
+        self.connect_button.clicked.connect(self._on_tcp_connect)
+        self.disconnect_button.clicked.connect(self._on_tcp_disconnect)
         if controller:
             controller.status_changed.connect(self._on_status_changed)
             controller.serial_data.connect(self.debug_panel.append_data)
@@ -75,8 +77,8 @@ class ClientWidget(QWidget):
             "stop_bits": int(self.stop_bits_combo.currentText()),
         }
 
-    def _on_connect(self) -> None:
-        """处理连接按钮点击事件，发起与服务机的 TCP 连接。"""
+    def _on_tcp_connect(self) -> None:
+        """处理 TCP 连接按钮点击事件。"""
         if self.controller:
             port = int(self.port_input.text() or "9000")
             serial_params = self.get_serial_settings()
@@ -93,12 +95,25 @@ class ClientWidget(QWidget):
             self.connect_button.setVisible(False)
             self.disconnect_button.setVisible(True)
 
-    def _on_disconnect(self) -> None:
-        """处理断开按钮点击事件。"""
+    def _on_tcp_disconnect(self) -> None:
+        """处理 TCP 断开按钮点击事件。"""
         if self.controller:
             self.controller.disconnect()
             self.connect_button.setVisible(True)
             self.disconnect_button.setVisible(False)
+            # TCP 断开时同时断开虚拟串口调试连接
+            if self._serial_connected:
+                self._serial_connected = False
+                self.debug_panel.set_connected(False)
+
+    def _on_serial_connect(self) -> None:
+        """处理虚拟串口连接/断开按钮点击事件。"""
+        if self._serial_connected:
+            self._serial_connected = False
+            self.debug_panel.set_connected(False)
+        else:
+            self._serial_connected = True
+            self.debug_panel.set_connected(True)
 
     def _on_status_changed(self, text: str) -> None:
         """处理状态变更信号，更新状态标签。"""
@@ -109,7 +124,7 @@ class ClientWidget(QWidget):
 
     def _on_send(self) -> None:
         """处理发到虚拟串口按钮点击事件。"""
-        if self.controller:
+        if self.controller and self._serial_connected:
             data = self.debug_panel.send_input.text().encode("utf-8")
             if data:
                 self.controller.send_to_virtual_serial(data)

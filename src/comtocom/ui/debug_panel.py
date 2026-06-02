@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QTextCursor
 from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
@@ -9,14 +10,17 @@ from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButt
 class DebugPanel(QWidget):
     """收发调试面板，提供收发数据显示和手动发送功能。"""
 
-    def __init__(self, *, send_labels: list[str] | None = None, parent=None) -> None:
+    connect_clicked = pyqtSignal()
+
+    def __init__(self, *, send_labels: list[str] | None = None, show_connect: bool = False, parent=None) -> None:
         """初始化调试面板。
 
         send_labels: 发送按钮标签列表，如 ["发到串口", "发到网络"]。
-                     传入 None 则默认为 ["发到串口"]。
+        show_connect: 是否显示连接/断开按钮。
         """
         super().__init__(parent)
         self._hex_mode = False
+        self._connected = False
         if send_labels is None:
             send_labels = ["发到串口"]
         # 标题行：收发数据 + 清空按钮
@@ -36,6 +40,12 @@ class DebugPanel(QWidget):
         self.send_input.setPlaceholderText("输入要发送的数据...")
         self.send_buttons: list[QPushButton] = []
         send_row = QHBoxLayout()
+        # 连接按钮（可选）
+        self.connect_button: QPushButton | None = None
+        if show_connect:
+            self.connect_button = QPushButton("连接")
+            self.connect_button.clicked.connect(self._on_connect)
+            send_row.addWidget(self.connect_button)
         send_row.addWidget(self.send_input, stretch=1)
         for label in send_labels:
             btn = QPushButton(label)
@@ -56,9 +66,18 @@ class DebugPanel(QWidget):
         layout.addLayout(send_row)
         layout.addLayout(option_row)
 
+    def set_connected(self, connected: bool) -> None:
+        """设置连接状态，更新按钮文本。"""
+        self._connected = connected
+        if self.connect_button:
+            self.connect_button.setText("断开" if connected else "连接")
+
     def append_data(self, data: bytes, direction: str) -> None:
         """追加显示收发数据。direction 为 'Rx' 或 'Tx'。"""
         self._append_data(direction, data)
+
+    def _on_connect(self) -> None:
+        self.connect_clicked.emit()
 
     def _append_data(self, direction: str, data: bytes) -> None:
         """追加一行收发数据。"""
