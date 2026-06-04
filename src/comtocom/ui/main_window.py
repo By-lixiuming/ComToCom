@@ -70,7 +70,8 @@ class MainWindow(QMainWindow):
             client_widget = self.stack.widget(1)
             client_widget.host_input.setText(client_config["host"])
             client_widget.port_input.setText(client_config["port"])
-            client_widget.virtual_port_input.setText(client_config["virtual_port_name"])
+            client_widget.input_port_combo.setCurrentText(client_config.get("input_port_name", ""))
+            client_widget.forward_port_combo.setCurrentText(client_config["virtual_port_name"])
             client_widget.baudrate_combo.setCurrentText(str(client_config["baudrate"]))
             client_widget.data_bits_combo.setCurrentText(str(client_config["data_bits"]))
             parity_map = {"N": "None", "E": "Even", "O": "Odd"}

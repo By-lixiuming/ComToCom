@@ -58,10 +58,10 @@ class JsonConfigStore:
             host=payload["host"],
             port=payload["port"],
             serial=SerialSettings(**payload["serial"]),
+            input_port_name=payload.get("input_port_name", ""),
             virtual_port_name=payload["virtual_port_name"],
-            auto_assign_virtual_port=payload["auto_assign_virtual_port"],
-            log_data=payload["log_data"],
-            data_log_dir=payload["data_log_dir"],
+            log_data=payload.get("log_data", False),
+            data_log_dir=payload.get("data_log_dir", ""),
         )
 
     def _host_from_dict(self, payload: dict) -> HostServiceConfig:

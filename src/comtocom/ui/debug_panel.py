@@ -53,6 +53,7 @@ class DebugPanel(QWidget):
             send_row.addWidget(btn)
         # 选项行
         self.hex_checkbox = QCheckBox("HEX 显示")
+        self.hex_checkbox.setChecked(True)
         self.hex_checkbox.toggled.connect(self._toggle_hex)
         option_row = QHBoxLayout()
         option_row.addWidget(self.hex_checkbox)

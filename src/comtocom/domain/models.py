@@ -19,8 +19,8 @@ class ClientConnectionConfig:
     host: str
     port: int
     serial: SerialSettings
+    input_port_name: str
     virtual_port_name: str
-    auto_assign_virtual_port: bool
     log_data: bool
     data_log_dir: str
 

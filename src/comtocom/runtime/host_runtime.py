@@ -23,6 +23,7 @@ class HostRuntime:
         self.serial_port = None
         self._server_socket: socket.socket | None = None
         self._accept_thread: threading.Thread | None = None
+        self._serial_thread: threading.Thread | None = None
         self._session_conn: socket.socket | None = None
         self._running = False
         self._listening_port: int = 0
@@ -114,25 +115,6 @@ class HostRuntime:
                 if self._on_serial_data:
                     self._on_serial_data(frame.payload, "Tx")
 
-    def run_serial_to_network(self, sock) -> None:
-        """持续从串口读取数据并封装为数据帧发送到 socket。"""
-        import time
-        from comtocom.network.socket_frames import send_frame
-        from comtocom.protocol.frames import DataFrame
-
-        while self._running:
-            payload = self.serial_port.read(4096)
-            if not payload:
-                time.sleep(0.01)
-                continue
-            if self.log_service:
-                self.log_service.write_data("device_to_client", payload)
-            if self._on_serial_data:
-                self._on_serial_data(payload, "Rx")
-            send_frame(sock, DataFrame(direction="device_to_client", payload=payload))
-            if self._on_network_data:
-                self._on_network_data(payload, "Tx")
-
     def handle_session_socket(self, sock) -> None:
         """处理单会话连接：握手成功后启动双向桥接线程。"""
         from comtocom.network.socket_frames import recv_frame, send_frame
@@ -164,33 +146,57 @@ class HostRuntime:
         # 握手成功，打开串口并标记连接
         self.open_serial()
         self.mark_connected()
-        # 记录会话建立
         if self.log_service is not None:
             self.log_service.write_runtime("会话建立，开始双向桥接")
+        # 记录活跃连接，_serial_read_loop 会自动将串口数据转发到此 socket
         self._session_conn = sock
-        serial_thread = None
+        if self.log_service is not None:
+            self.log_service.write_runtime("TCP 会话已建立，等待串口数据...")
         try:
-            # 启动串口→网络方向的后台线程
-            serial_thread = threading.Thread(target=self.run_serial_to_network, args=(sock,), daemon=True)
-            serial_thread.start()
             # 当前线程处理网络→串口方向
             self.run_network_to_serial(sock)
         except (ConnectionError, OSError):
             pass
         finally:
-            # 等待串口线程退出
-            if serial_thread is not None:
-                serial_thread.join(timeout=2)
-            # 清理会话状态
             self.mark_disconnected()
             self._session_conn = None
             sock.close()
-            # 记录会话结束
             if self.log_service is not None:
                 self.log_service.write_runtime("会话结束")
 
+    def _serial_read_loop(self) -> None:
+        """后台线程：死循环持续读取真实串口，读到数据后分发给 UI 回调和 TCP 会话。"""
+        import time
+
+        while self._running:
+            if self.serial_port is None:
+                break
+            payload = self.serial_port.read(4096)
+            if not payload:
+                time.sleep(0.001)
+                continue
+            # 数据日志
+            if self.log_service:
+                self.log_service.write_data("device_rx", payload)
+            # UI 回调（串口收发面板显示）
+            if self._on_serial_data:
+                self._on_serial_data(payload, "Rx")
+            # TCP 转发（Client 已连接时，将串口数据发给服务机）
+            if self._session_conn:
+                try:
+                    from comtocom.network.socket_frames import send_frame
+                    from comtocom.protocol.frames import DataFrame
+                    send_frame(self._session_conn, DataFrame(direction="device_to_client", payload=payload))
+                    if self.log_service:
+                        self.log_service.write_runtime(f"TCP→服务机 {len(payload)}B")
+                    if self._on_network_data:
+                        self._on_network_data(payload, "Tx")
+                except (ConnectionError, OSError) as exc:
+                    if self.log_service:
+                        self.log_service.write_runtime(f"TCP发送失败: {exc}")
+
     def start_listening(self) -> None:
-        """启动 TCP 监听服务，在后台线程中接受客户端连接。"""
+        """启动 TCP 监听服务并立即打开真实串口。"""
         # 若已有监听在运行，先停止并等待端口释放
         if self._running:
             self.stop()
@@ -211,6 +217,11 @@ class HostRuntime:
         self._listening_port = self._server_socket.getsockname()[1]
         self._server_socket.listen(1)
         self._running = True
+        # 启动时立即打开真实串口，供本地调试发送使用
+        self.open_serial()
+        # 启动串口读取线程，持续轮询串口数据并上报回调
+        self._serial_thread = threading.Thread(target=self._serial_read_loop, daemon=True)
+        self._serial_thread.start()
         self._accept_thread = threading.Thread(target=self._accept_loop, daemon=True)
         self._accept_thread.start()
 
@@ -254,7 +265,7 @@ class HostRuntime:
                 self._on_network_data(data, "Tx")
 
     def stop(self) -> None:
-        """停止监听服务：关闭 socket 并等待接受线程结束。"""
+        """停止监听服务：关闭串口、socket 并等待所有线程结束。"""
         self._running = False
         # 关闭活跃会话连接，使会话线程中的 recv_frame 退出
         if self._session_conn:
@@ -263,6 +274,17 @@ class HostRuntime:
             except OSError:
                 pass
             self._session_conn = None
+        # 关闭真实串口，释放端口资源（同时使串口读取线程退出）
+        if self.serial_port is not None:
+            try:
+                self.serial_port.close()
+            except OSError:
+                pass
+            self.serial_port = None
+        # 等待串口读取线程退出
+        if self._serial_thread and self._serial_thread.is_alive():
+            self._serial_thread.join(timeout=2)
+            self._serial_thread = None
         # 关闭服务端 socket，中断 accept 阻塞
         if self._server_socket:
             try:

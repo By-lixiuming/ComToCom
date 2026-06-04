@@ -132,6 +132,7 @@ class ClientController(QObject):
         return {
             "host": config.host,
             "port": str(config.port),
+            "input_port_name": config.input_port_name,
             "virtual_port_name": config.virtual_port_name,
             "baudrate": config.serial.baudrate,
             "data_bits": config.serial.data_bits,
@@ -144,6 +145,7 @@ class ClientController(QObject):
         self,
         host: str,
         port: int,
+        input_port_name: str,
         virtual_port_name: str,
         *,
         baudrate: int = 115200,
@@ -158,8 +160,8 @@ class ClientController(QObject):
             host=host,
             port=port,
             serial=SerialSettings(baudrate=baudrate, data_bits=data_bits, parity=parity, stop_bits=stop_bits),
-            virtual_port_name=virtual_port_name or "auto",
-            auto_assign_virtual_port=not bool(virtual_port_name),
+            input_port_name=input_port_name,
+            virtual_port_name=virtual_port_name,
             log_data=enable_data_log,
             data_log_dir="",
         )

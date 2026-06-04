@@ -232,7 +232,10 @@ class FakeSerialWithRead(FakeSerial):
 
 
 def test_host_runtime_forwards_serial_data_to_network():
-    """验证串口数据可被读取并封装为 DataFrame 发送到 socket。"""
+    """验证 _serial_read_loop 读到串口数据后自动转发到 TCP 会话。"""
+    serial_data_calls = []
+    network_data_calls = []
+
     runtime = HostRuntime(
         HostServiceConfig(
             name="host",
@@ -241,14 +244,18 @@ def test_host_runtime_forwards_serial_data_to_network():
             serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
         ),
         serial_factory=lambda config: FakeSerialWithRead(b"\xAA\xBB"),
+        on_serial_data=lambda payload, direction: serial_data_calls.append((payload, direction)),
+        on_network_data=lambda payload, direction: network_data_calls.append((payload, direction)),
     )
     runtime._running = True
     runtime.serial_port = runtime.open_serial()
 
     left, right = socket.socketpair()
     try:
-        # 在后台线程中运行 serial→network 桥接
-        worker = threading.Thread(target=runtime.run_serial_to_network, args=(right,), daemon=True)
+        # 模拟 Client 已连接：设置 session socket
+        runtime._session_conn = right
+        # 运行 _serial_read_loop，它会读串口数据并转发到 session socket
+        worker = threading.Thread(target=runtime._serial_read_loop, daemon=True)
         worker.start()
         worker.join(timeout=2)
 
@@ -257,6 +264,11 @@ def test_host_runtime_forwards_serial_data_to_network():
 
         assert frame.direction == "device_to_client"
         assert frame.payload == b"\xAA\xBB"
+        # UI 回调应被触发
+        assert (b"\xAA\xBB", "Rx") in serial_data_calls
+        # 网络回调应被触发
+        assert (b"\xAA\xBB", "Tx") in network_data_calls
     finally:
+        runtime._running = False
         left.close()
         right.close()

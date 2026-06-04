@@ -1,5 +1,6 @@
-from PyQt6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
+from comtocom.serial.scan import scan_serial_ports
 from comtocom.ui.collapsible_box import CollapsibleBox
 from comtocom.ui.debug_panel import DebugPanel
 
@@ -18,7 +19,12 @@ class ClientWidget(QWidget):
         # ── 区域一：服务机设置 ──
         self.host_input = QLineEdit(objectName="host_input")
         self.port_input = QLineEdit(objectName="port_input")
-        self.virtual_port_input = QLineEdit(objectName="virtual_port_input")
+        self.input_port_combo = QComboBox(objectName="input_port_combo")
+        self.input_port_combo.setEditable(True)
+        self.forward_port_combo = QComboBox(objectName="forward_port_combo")
+        self.forward_port_combo.setEditable(True)
+        self.refresh_ports_button = QPushButton("刷新")
+        self.refresh_ports_button.clicked.connect(self._refresh_serial_ports)
         self.baudrate_combo = QComboBox(objectName="baudrate_combo")
         self.baudrate_combo.addItems(BAUDRATE_OPTIONS)
         self.baudrate_combo.setCurrentText("115200")
@@ -34,10 +40,16 @@ class ClientWidget(QWidget):
         self.disconnect_button = QPushButton("断开")
         self.disconnect_button.setVisible(False)
         self.status_label = QLabel("未连接")
+        input_port_row = QHBoxLayout()
+        input_port_row.addWidget(self.input_port_combo, stretch=1)
+        output_port_row = QHBoxLayout()
+        output_port_row.addWidget(self.forward_port_combo, stretch=1)
+        output_port_row.addWidget(self.refresh_ports_button)
         form = QFormLayout()
         form.addRow("目标 IP", self.host_input)
         form.addRow("目标端口", self.port_input)
-        form.addRow("虚拟串口名", self.virtual_port_input)
+        form.addRow("虚拟串口", input_port_row)
+        form.addRow("转发串口", output_port_row)
         form.addRow("波特率", self.baudrate_combo)
         form.addRow("数据位", self.data_bits_combo)
         form.addRow("校验位", self.parity_combo)
@@ -67,6 +79,23 @@ class ClientWidget(QWidget):
             controller.status_changed.connect(self._on_status_changed)
             controller.serial_data.connect(self.debug_panel.append_data)
             controller.network_data.connect(self.debug_panel.append_data)
+        self._refresh_serial_ports()
+
+    def _refresh_serial_ports(self) -> None:
+        """扫描并刷新串口下拉列表。"""
+        current_input = self.input_port_combo.currentText()
+        current_output = self.forward_port_combo.currentText()
+        ports = scan_serial_ports()
+        for combo, current in [(self.input_port_combo, current_input), (self.forward_port_combo, current_output)]:
+            combo.clear()
+            for info in ports:
+                combo.addItem(info.device)
+            if current:
+                index = combo.findText(current)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
+                else:
+                    combo.setEditText(current)
 
     def get_serial_settings(self) -> dict:
         """获取当前串口参数下拉框的值。"""
@@ -85,7 +114,8 @@ class ClientWidget(QWidget):
             self.controller.connect_to_host(
                 self.host_input.text(),
                 port,
-                self.virtual_port_input.text(),
+                self.input_port_combo.currentText(),
+                self.forward_port_combo.currentText(),
                 baudrate=serial_params["baudrate"],
                 data_bits=serial_params["data_bits"],
                 parity=serial_params["parity"],
@@ -101,7 +131,6 @@ class ClientWidget(QWidget):
             self.controller.disconnect()
             self.connect_button.setVisible(True)
             self.disconnect_button.setVisible(False)
-            # TCP 断开时同时断开虚拟串口调试连接
             if self._serial_connected:
                 self._serial_connected = False
                 self.debug_panel.set_connected(False)

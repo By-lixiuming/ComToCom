@@ -11,8 +11,8 @@ def test_store_saves_multiple_client_configs(tmp_path: Path):
         host="192.168.1.10",
         port=9000,
         serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
-        virtual_port_name="COM9",
-        auto_assign_virtual_port=False,
+        input_port_name="COM30",
+        virtual_port_name="COM31",
         log_data=False,
         data_log_dir="",
     )
@@ -30,13 +30,13 @@ def test_save_client_config_overwrites_last(tmp_path: Path):
     config_a = ClientConnectionConfig(
         name="A", host="10.0.0.1", port=9000,
         serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
-        virtual_port_name="ttyA", auto_assign_virtual_port=False,
+        input_port_name="COM10", virtual_port_name="COM11",
         log_data=False, data_log_dir="",
     )
     config_b = ClientConnectionConfig(
         name="B", host="10.0.0.2", port=9001,
         serial=SerialSettings(baudrate=9600, data_bits=7, parity="E", stop_bits=1),
-        virtual_port_name="ttyB", auto_assign_virtual_port=False,
+        input_port_name="COM20", virtual_port_name="COM21",
         log_data=True, data_log_dir="/tmp/logs",
     )
 
@@ -83,7 +83,7 @@ def test_load_last_client_config_returns_saved_value(tmp_path: Path):
     config = ClientConnectionConfig(
         name="X", host="192.168.1.1", port=8000,
         serial=SerialSettings(baudrate=115200, data_bits=8, parity="N", stop_bits=1),
-        virtual_port_name="ttyX", auto_assign_virtual_port=False,
+        input_port_name="COM30", virtual_port_name="COM31",
         log_data=False, data_log_dir="",
     )
     store.save_client_config(config)
