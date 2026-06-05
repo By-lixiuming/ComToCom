@@ -101,13 +101,21 @@ class HostRuntime:
         send_frame(sock, response)
 
     def run_network_to_serial(self, sock) -> None:
-        """持续从 socket 接收数据帧并写入串口，直到连接断开或服务停止。"""
+        """死循环从 socket 接收数据帧并写入串口，仅在连接真正断开时退出。"""
         from comtocom.network.socket_frames import recv_frame
         from comtocom.protocol.frames import DataFrame
         from comtocom.runtime.bridge_worker import bridge_network_to_serial
 
         while self._running:
-            frame = recv_frame(sock)
+            try:
+                frame = recv_frame(sock)
+            except TimeoutError:
+                # 读超时不代表连接断开，继续等待
+                continue
+            except (ConnectionError, OSError) as exc:
+                if self.log_service:
+                    self.log_service.write_runtime(f"TCP 连接断开: {exc}")
+                break
             if isinstance(frame, DataFrame):
                 bridge_network_to_serial(frame, self.serial_port, self.log_service)
                 if self._on_network_data:
@@ -148,6 +156,9 @@ class HostRuntime:
         self.mark_connected()
         if self.log_service is not None:
             self.log_service.write_runtime("会话建立，开始双向桥接")
+        # 配置 socket keepalive + 超时，及时检测死连接
+        from comtocom.network.socket_frames import configure_session_socket
+        configure_session_socket(sock)
         # 记录活跃连接，_serial_read_loop 会自动将串口数据转发到此 socket
         self._session_conn = sock
         if self.log_service is not None:

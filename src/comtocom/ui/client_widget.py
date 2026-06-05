@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from comtocom.serial.scan import scan_serial_ports
 from comtocom.ui.collapsible_box import CollapsibleBox
@@ -79,6 +79,11 @@ class ClientWidget(QWidget):
             controller.status_changed.connect(self._on_status_changed)
             controller.serial_data.connect(self.debug_panel.append_data)
             controller.network_data.connect(self.debug_panel.append_data)
+            controller.error_occurred.connect(self._show_error)
+
+    def _show_error(self, message: str) -> None:
+        """弹出错误提示框。"""
+        QMessageBox.critical(self, "错误", message)
         self._refresh_serial_ports()
 
     def _refresh_serial_ports(self) -> None:

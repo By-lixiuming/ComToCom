@@ -1,4 +1,4 @@
-from PyQt6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 from comtocom.serial.scan import scan_serial_ports
 from comtocom.ui.collapsible_box import CollapsibleBox
@@ -74,7 +74,12 @@ class HostWidget(QWidget):
             controller.status_changed.connect(self.status_label.setText)
             controller.serial_data.connect(self.serial_debug_panel.append_data)
             controller.network_data.connect(self.network_debug_panel.append_data)
+            controller.error_occurred.connect(self._show_error)
         self._refresh_serial_ports()
+
+    def _show_error(self, message: str) -> None:
+        """弹出错误提示框。"""
+        QMessageBox.critical(self, "错误", message)
 
     def _refresh_serial_ports(self) -> None:
         """扫描并刷新串口下拉列表。"""
@@ -112,8 +117,10 @@ class HostWidget(QWidget):
                 parity=serial_params["parity"],
                 stop_bits=serial_params["stop_bits"],
             )
-            self.start_button.setVisible(False)
-            self.stop_button.setVisible(True)
+            # 启动成功才切换按钮状态，失败时 error_occurred 弹窗提示
+            if self.controller._running:
+                self.start_button.setVisible(False)
+                self.stop_button.setVisible(True)
 
     def _on_stop(self) -> None:
         """处理停止按钮点击事件，停止物理机监听。"""

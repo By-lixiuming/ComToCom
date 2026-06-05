@@ -1,11 +1,32 @@
 from __future__ import annotations
 
+import socket
+
 from comtocom.protocol.frames import ControlFrame, DataFrame, HEADER, decode_frame, encode_frame
 
 
 class SocketLike:
     def recv(self, size: int) -> bytes: ...
     def sendall(self, data: bytes) -> None: ...
+
+
+def configure_session_socket(sock: socket.socket, timeout: float = 60.0) -> None:
+    """配置会话 socket：启用 TCP keepalive + 读超时，及时检测死连接。"""
+    # 读超时：recv 超时后抛 TimeoutError，桥接线程可捕获并退出
+    sock.settimeout(timeout)
+    # TCP keepalive：OS 层探活，防止半开连接长期阻塞
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    if hasattr(socket, "TCP_KEEPIDLE"):
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 30)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+    elif hasattr(socket, "IOCTL_KEEPALIVE_VALS"):
+        # Windows: 通过 SIO_KEEPALIVE_VALS 设置（30s 空闲，10s 间隔，3 次探测）
+        import struct
+        sock.ioctl(
+            socket.IOCTL_KEEPALIVE_VALS,
+            struct.pack("III", 1, 30000, 10000),
+        )
 
 
 def _recv_exact(sock: SocketLike, size: int) -> bytes:

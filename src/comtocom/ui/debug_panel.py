@@ -19,7 +19,7 @@ class DebugPanel(QWidget):
         show_connect: 是否显示连接/断开按钮。
         """
         super().__init__(parent)
-        self._hex_mode = False
+        self._hex_mode = True
         self._connected = False
         if send_labels is None:
             send_labels = ["发到串口"]

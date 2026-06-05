@@ -109,6 +109,9 @@ class ClientRuntime:
             if success:
                 self.sock = sock
                 self.state = self.state.connected(self.config.virtual_port_name)
+                # 配置 socket keepalive + 超时，及时检测死连接
+                from comtocom.network.socket_frames import configure_session_socket
+                configure_session_socket(sock)
                 if self.log_service:
                     self.log_service.write_runtime(
                         f"TCP 连接成功, 转发串口={self.config.virtual_port_name}, 启动桥接线程"
@@ -167,23 +170,27 @@ class ClientRuntime:
             self.serial_port = None
 
     def run_network_to_serial(self, sock) -> None:
-        """持续从 socket 接收数据帧并写入转发串口，直到连接断开。"""
+        """死循环从 socket 接收数据帧并写入转发串口，仅在连接真正断开时退出。"""
         from comtocom.network.socket_frames import recv_frame
         from comtocom.protocol.frames import DataFrame
         from comtocom.runtime.bridge_worker import bridge_network_to_serial
 
-        try:
-            while True:
+        while True:
+            try:
                 frame = recv_frame(sock)
-                if isinstance(frame, DataFrame):
-                    n = bridge_network_to_serial(frame, self.serial_port, self.log_service)
-                    if self._on_network_data:
-                        self._on_network_data(frame.payload, "[TCP←]")
-                    if self._on_serial_data:
-                        self._on_serial_data(frame.payload, f"[串口→{n}B]")
-        except (ConnectionError, OSError) as exc:
-            if self.log_service:
-                self.log_service.write_runtime(f"网络→串口线程退出: {exc}")
+            except TimeoutError:
+                # 读超时不代表连接断开，继续等待
+                continue
+            except (ConnectionError, OSError) as exc:
+                if self.log_service:
+                    self.log_service.write_runtime(f"TCP 连接断开: {exc}")
+                break
+            if isinstance(frame, DataFrame):
+                n = bridge_network_to_serial(frame, self.serial_port, self.log_service)
+                if self._on_network_data:
+                    self._on_network_data(frame.payload, "[TCP←]")
+                if self._on_serial_data:
+                    self._on_serial_data(frame.payload, f"[串口→{n}B]")
 
     def run_serial_to_network(self, sock) -> None:
         """死循环持续读取转发串口，读到数据后通过 TCP 发送给物理机。"""
@@ -195,7 +202,10 @@ class ClientRuntime:
             while True:
                 if self.serial_port is None:
                     break
-                payload = self.serial_port.read(4096)
+                try:
+                    payload = self.serial_port.read(4096)
+                except Exception:
+                    break
                 if not payload:
                     time.sleep(0.001)
                     continue

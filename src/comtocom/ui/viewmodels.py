@@ -40,6 +40,7 @@ class HostController(QObject):
     status_changed = pyqtSignal(str)
     serial_data = pyqtSignal(bytes, str)
     network_data = pyqtSignal(bytes, str)
+    error_occurred = pyqtSignal(str)
 
     def __init__(self, context: AppContext | None = None) -> None:
         """初始化物理机端控制器，设置运行时和运行状态。"""
@@ -87,7 +88,13 @@ class HostController(QObject):
             self._context.store.save_host_config(config)
         self.runtime = HostRuntime(config, serial_factory=RealSerialPort.from_host_config,
                                    on_serial_data=self.serial_data.emit, on_network_data=self.network_data.emit)
-        self.runtime.start_listening()
+        try:
+            self.runtime.start_listening()
+        except Exception as exc:
+            self.runtime.stop()
+            self.runtime = None
+            self.error_occurred.emit(f"启动失败：{exc}")
+            return
         self._running = True
         self.status_changed.emit(f"监听中 端口 {self.runtime.listening_port}")
 
@@ -115,6 +122,7 @@ class ClientController(QObject):
     status_changed = pyqtSignal(str)
     serial_data = pyqtSignal(bytes, str)
     network_data = pyqtSignal(bytes, str)
+    error_occurred = pyqtSignal(str)
 
     def __init__(self, context: AppContext | None = None) -> None:
         """初始化服务机端控制器，设置运行时。"""
@@ -171,7 +179,12 @@ class ClientController(QObject):
         self.status_changed.emit("连接中...")
 
         def _connect() -> None:
-            success = self.runtime.tcp_connect_and_handshake()
+            try:
+                success = self.runtime.tcp_connect_and_handshake()
+            except Exception as exc:
+                self.error_occurred.emit(f"连接失败：{exc}")
+                self.status_changed.emit("连接失败")
+                return
             if success:
                 actual_port = self.runtime.state.virtual_port_name
                 self.status_changed.emit(f"已连接 {actual_port}")
