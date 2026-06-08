@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtWidgets import QComboBox, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QComboBox, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+)
 
 from comtocom.ui.collapsible_box import CollapsibleBox
 
@@ -18,20 +20,17 @@ class MainWindow(QMainWindow):
         self.context = context
         self._tray_controller = None
         self.setWindowTitle("ComToCom")
-        # 创建模式切换下拉框并填充选项
+        # 内容区域：模式选择 + 面板 + 日志
         self.mode_selector = QComboBox()
         self.mode_selector.addItems(["物理机模式", "服务机模式"])
 
-        # 创建物理机端和服务机端控制器
         self.host_controller = HostController(context=self.context)
         self.client_controller = ClientController(context=self.context)
 
-        # 创建堆叠窗口部件，分别承载物理机模式和服务机模式的面板
         self.stack = QStackedWidget()
         self.stack.addWidget(HostWidget(controller=self.host_controller))
         self.stack.addWidget(ClientWidget(controller=self.client_controller))
 
-        # 创建日志查看器（可折叠）
         self.log_viewer = LogViewerWidget()
         if self.context is not None:
             log_path = self.context.store.path.parent / "logs" / "runtime.log"
@@ -39,17 +38,34 @@ class MainWindow(QMainWindow):
         self.log_box = CollapsibleBox("运行日志")
         self.log_box.content_layout().addWidget(self.log_viewer)
 
-        # 构建主布局容器
-        container = QWidget()
-        layout = QVBoxLayout(container)
-        layout.addWidget(self.mode_selector)
-        layout.addWidget(self.stack)
-        layout.addWidget(self.log_box)
-        self.setCentralWidget(container)
-        # 模式切换时自动切换对应的堆叠面板
-        self.mode_selector.currentIndexChanged.connect(self.stack.setCurrentIndex)
+        # 内容面板
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(8, 8, 8, 8)
+        content_layout.setSpacing(6)
+        content_layout.addWidget(self.mode_selector)
+        content_layout.addWidget(self.stack)
+        content_layout.addWidget(self.log_box)
 
-        # 回填最后一次使用的配置
+        # 用 QScrollArea 包裹内容：窗口小时出滚动条，折叠后窗口可收缩
+        scroll = QScrollArea()
+        scroll.setWidget(content)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.setCentralWidget(scroll)
+
+        # 允许窗口缩小到内容所需的最小尺寸（折叠后关键）
+        self.setMinimumSize(420, 0)
+        self.resize(580, 650)
+
+        self.mode_selector.currentIndexChanged.connect(self.stack.setCurrentIndex)
+        self.mode_selector.currentIndexChanged.connect(self._on_mode_changed)
+
+        self.host_controller.status_changed.connect(self._on_host_status_changed)
+        self.client_controller.status_changed.connect(self._on_client_status_changed)
+
         self._populate_from_config()
 
     def _populate_from_config(self) -> None:
@@ -86,3 +102,26 @@ class MainWindow(QMainWindow):
             self.hide()
         else:
             event.accept()
+
+    def _on_host_status_changed(self, status: str) -> None:
+        """物理机状态变化时更新托盘图标状态。"""
+        if self._tray_controller is not None and self.mode_selector.currentIndex() == 0:
+            running = self.host_controller._running
+            self._tray_controller.update_state(running, "物理机")
+
+    def _on_client_status_changed(self, status: str) -> None:
+        """服务机状态变化时更新托盘图标状态。"""
+        if self._tray_controller is not None and self.mode_selector.currentIndex() == 1:
+            running = self.client_controller.runtime is not None
+            self._tray_controller.update_state(running, "服务机")
+
+    def _on_mode_changed(self, index: int) -> None:
+        """模式切换时同步更新托盘图标状态。"""
+        if self._tray_controller is None:
+            return
+        if index == 0:
+            running = self.host_controller._running
+            self._tray_controller.update_state(running, "物理机")
+        else:
+            running = self.client_controller.runtime is not None
+            self._tray_controller.update_state(running, "服务机")

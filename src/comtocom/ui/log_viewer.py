@@ -48,11 +48,15 @@ class LogViewerWidget(QWidget):
         # 如果文件已存在，从当前位置开始监听新写入
         if path.exists():
             self._last_size = path.stat().st_size
-            self._watcher.addPath(str(path))
+        # 无论文件是否存在都添加监听（文件创建后 watcher 也会收到信号）
+        self._watcher.addPath(str(path))
 
     def _on_file_changed(self, path: str) -> None:
         """日志文件变化时，读取新增内容并追加显示。"""
-        if self._log_path is None or not self._log_path.exists():
+        if self._log_path is None:
+            return
+        # 文件可能刚被创建，尝试读取
+        if not self._log_path.exists():
             return
         try:
             new_size = self._log_path.stat().st_size

@@ -63,10 +63,11 @@ class HostWidget(QWidget):
         self.network_debug_box.content_layout().addWidget(self.network_debug_panel)
         # ── 主布局 ──
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
         layout.addWidget(self.settings_box)
         layout.addWidget(self.serial_debug_box)
         layout.addWidget(self.network_debug_box)
-        layout.addStretch()
         # 绑定事件
         self.start_button.clicked.connect(self._on_start)
         self.stop_button.clicked.connect(self._on_stop)
@@ -132,13 +133,13 @@ class HostWidget(QWidget):
     def _on_send_serial(self) -> None:
         """处理发到串口按钮点击事件。"""
         if self.controller:
-            data = self.serial_debug_panel.send_input.text().encode("utf-8")
+            data = self.serial_debug_panel.get_send_bytes()
             if data:
                 self.controller.send_to_serial(data)
 
     def _on_send_network(self) -> None:
         """处理发到网络按钮点击事件。"""
         if self.controller:
-            data = self.network_debug_panel.send_input.text().encode("utf-8")
+            data = self.network_debug_panel.get_send_bytes()
             if data:
                 self.controller.send_to_network(data)

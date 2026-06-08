@@ -15,9 +15,8 @@ class LogService:
         """写入运行日志，包含时间戳。"""
         self.runtime_log_path.parent.mkdir(parents=True, exist_ok=True)
         line = f"{datetime.now().isoformat()} {message}\n"
-        # 若日志文件已存在则读取现有内容，否则从空字符串开始
-        content = self.runtime_log_path.read_text(encoding="utf-8") if self.runtime_log_path.exists() else ""
-        self.runtime_log_path.write_text(content + line, encoding="utf-8")
+        with open(self.runtime_log_path, "a", encoding="utf-8") as f:
+            f.write(line)
 
     def write_data(self, direction: str, payload: bytes) -> None:
         """写入数据日志（十六进制格式），若未启用数据日志则直接返回。"""
@@ -27,5 +26,5 @@ class LogService:
         self.data_log_dir.mkdir(parents=True, exist_ok=True)
         path = self.data_log_dir / f"{datetime.now().date().isoformat()}.log"
         line = f"{datetime.now().isoformat()} {direction} {payload.hex()}\n"
-        content = path.read_text(encoding="utf-8") if path.exists() else ""
-        path.write_text(content + line, encoding="utf-8")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line)

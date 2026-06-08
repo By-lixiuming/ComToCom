@@ -69,9 +69,10 @@ class ClientWidget(QWidget):
         self.debug_box.content_layout().addWidget(self.debug_panel)
         # ── 主布局 ──
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
         layout.addWidget(self.settings_box)
         layout.addWidget(self.debug_box)
-        layout.addStretch()
         # 绑定事件
         self.connect_button.clicked.connect(self._on_tcp_connect)
         self.disconnect_button.clicked.connect(self._on_tcp_disconnect)
@@ -159,6 +160,6 @@ class ClientWidget(QWidget):
     def _on_send(self) -> None:
         """处理发到虚拟串口按钮点击事件。"""
         if self.controller and self._serial_connected:
-            data = self.debug_panel.send_input.text().encode("utf-8")
+            data = self.debug_panel.get_send_bytes()
             if data:
                 self.controller.send_to_virtual_serial(data)

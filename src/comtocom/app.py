@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import struct
+import tempfile
+import zlib
 from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QRect
@@ -13,14 +16,195 @@ from comtocom.ui.tray import TrayController
 from comtocom.ui.viewmodels import AppContext
 
 
+def _make_arrow_png() -> bytes:
+    """纯 Python 生成 ▾ 箭头 PNG（10×6，透明背景 + #666 三角形）。"""
+    w, h = 10, 6
+    rows: list[bytes] = []
+    for y in range(h):
+        row = bytearray()
+        half = 5 - y
+        center = w // 2
+        for x in range(w):
+            if center - half <= x < center + half:
+                row.extend((0x66, 0x66, 0x66, 255))
+            else:
+                row.extend((0, 0, 0, 0))
+        rows.append(bytes(row))
+    raw = b"".join(b"\x00" + row for row in rows)
+
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        c = ctype + data
+        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+
+    out = b"\x89PNG\r\n\x1a\n"
+    out += _chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+    out += _chunk(b"IDAT", zlib.compress(raw))
+    out += _chunk(b"IEND", b"")
+    return out
+
+
+def _register_arrow_resource() -> str:
+    """将箭头 PNG 写入临时文件，返回路径。"""
+    fd, path = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    with open(path, "wb") as f:
+        f.write(_make_arrow_png())
+    return path.replace("\\", "/")
+
+
+_ARROW_PATH = _register_arrow_resource()
+
+
 def create_application(argv: list[str]) -> QApplication:
     """创建 QApplication 实例，若已存在则复用已有实例。"""
     app = QApplication.instance()
-    # 若尚未创建实例，则新建一个
     if app is None:
         app = QApplication(argv)
     app.setApplicationName("ComToCom")
+    app.setStyleSheet(_GLOBAL_QSS.replace("%ARROW_PATH%", _ARROW_PATH))
     return app
+
+
+_GLOBAL_QSS = """
+    * {
+        font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+        font-size: 13px;
+    }
+    QMainWindow {
+        background: #f0f2f5;
+    }
+    QPushButton {
+        padding: 6px 16px;
+        border: 1px solid #c0c0c0;
+        border-radius: 4px;
+        background: #ffffff;
+        color: #333;
+    }
+    QPushButton:hover {
+        background: #e8e8e8;
+        border-color: #a0a0a0;
+    }
+    QPushButton:pressed {
+        background: #d0d0d0;
+    }
+    QLineEdit {
+        padding: 5px 8px;
+        border: 1px solid #c0c0c0;
+        border-radius: 4px;
+        background: #ffffff;
+        selection-background-color: #4a90d9;
+    }
+    QLineEdit:focus {
+        border-color: #4a90d9;
+    }
+    QComboBox {
+        padding: 5px 8px;
+        border: 1px solid #c0c0c0;
+        border-radius: 4px;
+        background: #ffffff;
+        min-height: 20px;
+    }
+    QComboBox:focus {
+        border-color: #4a90d9;
+    }
+    QComboBox::drop-down {
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 24px;
+        border-left: 1px solid #d0d0d0;
+        border-top-right-radius: 4px;
+        border-bottom-right-radius: 4px;
+        background: transparent;
+    }
+    QComboBox::drop-down:hover {
+        background: #e8e8e8;
+    }
+    QComboBox::down-arrow {
+        width: 10px;
+        height: 6px;
+        background: url("%ARROW_PATH%") no-repeat center;
+    }
+    QComboBox QAbstractItemView {
+        border: 1px solid #c0c0c0;
+        background: #ffffff;
+        selection-background-color: #4a90d9;
+        selection-color: #ffffff;
+        outline: none;
+        padding: 2px;
+    }
+    QComboBox QAbstractItemView::item {
+        padding: 4px 8px;
+        min-height: 22px;
+    }
+    QTextEdit {
+        border: 1px solid #c0c0c0;
+        border-radius: 4px;
+        background: #ffffff;
+        padding: 4px;
+    }
+    QCheckBox {
+        spacing: 6px;
+        color: #333;
+    }
+    QCheckBox::indicator {
+        width: 16px;
+        height: 16px;
+        border: 1px solid #c0c0c0;
+        border-radius: 3px;
+        background: #ffffff;
+    }
+    QCheckBox::indicator:checked {
+        background: #4a90d9;
+        border-color: #4a90d9;
+    }
+    QCheckBox::indicator:hover {
+        border-color: #4a90d9;
+    }
+    QLabel {
+        color: #333;
+        background: transparent;
+    }
+    QToolTip {
+        background: #333;
+        color: #fff;
+        border: none;
+        padding: 6px 10px;
+        border-radius: 4px;
+        font-size: 12px;
+    }
+    QScrollBar:vertical {
+        background: transparent;
+        width: 8px;
+        margin: 0;
+    }
+    QScrollBar::handle:vertical {
+        background: #c0c0c0;
+        min-height: 30px;
+        border-radius: 4px;
+    }
+    QScrollBar::handle:vertical:hover {
+        background: #a0a0a0;
+    }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+        height: 0;
+    }
+    QScrollBar:horizontal {
+        background: transparent;
+        height: 8px;
+        margin: 0;
+    }
+    QScrollBar::handle:horizontal {
+        background: #c0c0c0;
+        min-width: 30px;
+        border-radius: 4px;
+    }
+    QScrollBar::handle:horizontal:hover {
+        background: #a0a0a0;
+    }
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+        width: 0;
+    }
+"""
 
 
 def build_main_window() -> MainWindow:
@@ -42,7 +226,6 @@ def center_window_on_screen(window: MainWindow) -> None:
     """将窗口移动到当前屏幕可用区域的中央位置。"""
     frame = window.frameGeometry()
     screen = window.screen() or QApplication.primaryScreen()
-    # 若无可用屏幕则放弃居中
     if screen is None:
         return
     available = screen.availableGeometry()
@@ -52,7 +235,6 @@ def center_window_on_screen(window: MainWindow) -> None:
 
 def present_main_window(window: MainWindow) -> MainWindow:
     """显示主窗口并执行居中、前置、激活操作，确保启动时足够显眼。"""
-    # 初始化系统托盘
     tray = TrayController(window)
     window._tray_controller = tray
     tray.show()

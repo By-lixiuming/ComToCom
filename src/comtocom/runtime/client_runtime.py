@@ -21,9 +21,7 @@ class ClientRuntime:
         self.log_service = self._create_log_service()
 
     def _create_log_service(self) -> LogService | None:
-        """根据配置创建日志服务，未启用日志时返回 None。"""
-        if not self.config.log_data:
-            return None
+        """创建日志服务。运行日志始终启用，数据日志按配置决定。"""
         from pathlib import Path
 
         if self.config.data_log_dir:
@@ -33,7 +31,7 @@ class ClientRuntime:
         return LogService(
             runtime_log_path=log_dir / "runtime.log",
             data_log_dir=log_dir / "data",
-            enable_data_log=True,
+            enable_data_log=self.config.log_data,
         )
 
     def build_handshake_payload(self):
