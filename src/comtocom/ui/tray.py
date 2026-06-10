@@ -1,4 +1,5 @@
 from __future__ import annotations
+import pathlib
 
 from typing import TYPE_CHECKING
 
@@ -34,8 +35,9 @@ class TrayController(QObject):
         self._running = False
         self._mode = ""
         # 默认图标：灰色圆 = 未运行
-        self._icon_stopped = _make_circle_icon(QColor("#999999"))
-        self._icon_running = _make_circle_icon(QColor("#4CAF50"))
+        _icon_dir = pathlib.Path(__file__).resolve().parent
+        self._icon_stopped = QIcon(str(_icon_dir / "comtocom_stopped.ico"))
+        self._icon_running = QIcon(str(_icon_dir / "comtocom_running.ico"))
         self.tray_icon = QSystemTrayIcon(self._icon_stopped)
         self.tray_icon.setToolTip("ComToCom - 已停止")
         # 构建菜单并绑定信号

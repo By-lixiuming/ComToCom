@@ -9,6 +9,7 @@ import zlib
 from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QRect
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication
 
 from comtocom.ui.main_window import MainWindow
@@ -62,6 +63,7 @@ def create_application(argv: list[str]) -> QApplication:
         app = QApplication(argv)
     app.setApplicationName("ComToCom")
     app.setStyleSheet(_GLOBAL_QSS.replace("%ARROW_PATH%", _ARROW_PATH))
+    app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent / "ui" / "comtocom.ico")))
     return app
 
 
