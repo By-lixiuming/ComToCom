@@ -1,6 +1,8 @@
 from __future__ import annotations
+import pathlib
 
 from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (
     QComboBox, QMainWindow, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -20,6 +22,7 @@ class MainWindow(QMainWindow):
         self.context = context
         self._tray_controller = None
         self.setWindowTitle("ComToCom")
+        self.setWindowIcon(QIcon(str(pathlib.Path(__file__).resolve().parent / "comtocom.ico")))
         # 内容区域：模式选择 + 面板 + 日志
         self.mode_selector = QComboBox()
         self.mode_selector.addItems(["物理机模式", "服务机模式"])
